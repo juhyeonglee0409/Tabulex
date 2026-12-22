@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.3
+
+An outside review found ways around the checker. Each one below was reproduced first.
+
+**Stricter**
+
+- `decision-makers` is compared by exact name, separated by commas. Before, "Claude (owner not asked)" counted as the owner.
+- An unfilled `Owner's words: "..."` no longer counts as a quote. A new decision by the owner needs their words. "No quote on record" is only for a decision with `recorded`, because it was settled before it was written down.
+- Only one decision per topic can be in force. The topic is the part of the ID before the date.
+- A carry-over table must repeat every old rule word for word and say what happened to it. Before, only the number of rows was counted.
+
+**Changed**
+
+- Decisions that are not in force, proposals included, move to `docs/decisions/inactive/`. `build` moves them. Before, a search showed old rules and proposals next to current ones with nothing to tell them apart.
+- A rule that the owner did not settle shows who did on the rules page. Before, this was only a warning that went away with the merge.
+- The setup now loads the pages through `CLAUDE.md` in Claude Code instead of only asking the agent to read them.
+- The agent ends its work by saying which decisions it recorded, or that there were none.
+
+**Added**
+
+- The tool searches the whole repository for decisions that lost their force, not only the listed guides, and finds `AGENTS.md` files in subfolders. List files that record the past under `history` in `config.yml`.
+- It warns when a new decision has the same scope as another, and when a new decision stays off the rules pages because of `enforced-by`.
+- It blocks broken links to decision files, since files now move.
+
+**To update a copy**
+
+1. Replace `tabulex.py`.
+2. Run `build`. It moves the decisions that are not in force and updates the pages.
+3. Run `check --base main` and fix what it reports. Links to moved files need `inactive/` in the path, and old carry-over tables need the exact text of each old rule.
+4. Add files and folders that only record the past to `history` in `config.yml`.
+5. If you use Claude Code, add the `@` lines from the [README](README.md#set-it-up) to `CLAUDE.md`.
+
 ## 1.2
 
 **Changed**

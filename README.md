@@ -58,7 +58,7 @@ The [example](example/) shows a status page next to it.
 
 ## Set it up
 
-You need Python 3.9 or later and PyYAML.
+You need Git, Python 3.9 or later and PyYAML.
 
 1. Copy [`tabulex.py`](tabulex.py) to `scripts/` in your repository, and the contents of [`template/`](template/) to its root.
 2. Edit `docs/decisions/config.yml`: name your areas and list the documents that contain rules.
@@ -72,12 +72,21 @@ You need Python 3.9 or later and PyYAML.
    python3 scripts/tabulex.py check
    ```
 
-6. Add this to `AGENTS.md` or `CLAUDE.md`:
+6. Add this to `AGENTS.md`:
 
    ```markdown
-   Before you start, read `docs/STATUS.md` (open work) and `docs/decisions/CURRENT.md` (rules in force).
+   Before you start, read `docs/STATUS.md` (open work) and `docs/decisions/CURRENT.md` (rules in force), unless you already see them.
+   A rule in `docs/decisions/inactive/` has no force.
    To add or change a rule, follow `docs/decisions/README.md`.
-   When you finish or stop, update `docs/STATUS.md` in the same commit.
+   When you finish or stop, update `docs/STATUS.md` in the same commit, and say which decisions you recorded, or that there were none.
+   ```
+
+7. If you use Claude Code, add this to `CLAUDE.md`. It loads the files at the start of every session, so an agent cannot skip them:
+
+   ```text
+   @AGENTS.md
+   @docs/STATUS.md
+   @docs/decisions/CURRENT.md
    ```
 
 From the second commit on, run `check --base main` to also see which rules were added, dropped or rewritten. The template includes a GitHub Actions workflow that does this on every push. Already have a decision log? See [Moving from an old log](RULES.md#moving-from-an-old-log).
@@ -87,19 +96,28 @@ From the second commit on, run `check --base main` to also see which rules were 
 `check` never edits a file. It blocks problems with one right answer, for example:
 
 - a guide that cites a decision no longer in force
+- a new decision by the owner without the owner's words
+- two decisions in force for the same topic
 - a proposal that replaces an accepted decision
 - a replaced decision whose rules are not all accounted for
 - an accepted decision that was rewritten or deleted
 - a decision that was dropped without a reason
 - a `CURRENT.md` that is out of date
 
-It warns about things the owner should see, such as a new rule that an agent settled, a rule that was dropped, or a status page that fell behind.
+It warns about things the owner should see, such as a new rule that an agent settled, a rule that was dropped, an old decision that is still cited somewhere, or a status page that fell behind. A rule that the owner did not settle also carries the name of whoever did on the rules page.
 
-It does not understand sentences. It cannot tell that a guide states an old rule in its own words, so someone still has to read the related text when a decision changes. The [full list](RULES.md#checks) is in the rules.
+`build` keeps proposals and replaced decisions in `docs/decisions/inactive/`. A plain search then shows in the path which rules have no force:
+
+```text
+docs/decisions/inactive/DL_ALBUM_SCHEDULE_20260305_002.md:9:  - "Publish one album every Friday at 19:00."
+docs/decisions/DL_ALBUM_SCHEDULE_20260410_003.md:9:  - "Publish one album every Sunday at 18:00."
+```
+
+It does not understand sentences. It cannot tell that a guide states an old rule in its own words, that a quote is made up, or that a decision was never written down. Someone still has to read the related text when a decision changes, and the owner should look at new rules before they are merged. The [full list](RULES.md#checks) is in the rules.
 
 ## Status
 
-Version 1.2 ([changes](CHANGELOG.md)). The decision files have been tried on one real project. The status page is new and has not been tried yet.
+Version 1.3 ([changes](CHANGELOG.md)). The decision files have been tried on two real projects, and the status page on one.
 
 ## License
 

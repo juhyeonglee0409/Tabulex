@@ -1,4 +1,4 @@
-# Tabulex rules, version 1.2
+# Tabulex rules, version 1.3
 
 [한국어](RULES.ko.md)
 
@@ -36,14 +36,16 @@ Record something as a decision only if it keeps applying and the next agent woul
 ## Files and reading order
 
 ```text
-AGENTS.md or CLAUDE.md       signpost: says to read STATUS.md and CURRENT.md first
+AGENTS.md                    signpost: says to read STATUS.md and CURRENT.md first
+CLAUDE.md                    loads the signpost and those two pages in Claude Code
 docs/STATUS.md               open work, written by hand
 docs/decisions/
   CURRENT.md                 rules in force, generated
   areas/                     rules by area, generated once CURRENT.md is split
+  inactive/                  decisions that are not in force, moved here by build
   README.md                  how to record a decision here
   config.yml                 areas, guides, status page, archived log
-  DL_TOPIC_YYYYMMDD_001.md   one decision
+  DL_TOPIC_YYYYMMDD_001.md   one decision in force
 docs/archive/                old logs that no longer have force
 ```
 
@@ -51,6 +53,22 @@ docs/archive/                old logs that no longer have force
 2. Read `STATUS.md` and `CURRENT.md`, and any document the rules point to.
 3. Open a decision file to see the reason or to propose a change.
 4. Open `docs/archive/` only to find out why something was done in the past.
+
+### Make sure the pages are read
+
+A sentence that says "read this first" can be skipped. Where the agent can load files by itself at the start, let it. In Claude Code, put these lines in `CLAUDE.md`:
+
+```text
+@AGENTS.md
+@docs/STATUS.md
+@docs/decisions/CURRENT.md
+```
+
+Other agents follow the sentence in `AGENTS.md`. The pages of other areas are not loaded this way, so that an agent reads only those its task touches.
+
+### Decisions that are not in force
+
+A search across the repository finds old rules and proposals next to current ones, and the line it shows does not say which is which. That is why everything that is not `accepted` is kept in `docs/decisions/inactive/`. The path tells them apart: a rule found there has no force. `build` moves the files when a status changes.
 
 ### When things disagree
 
@@ -149,16 +167,18 @@ Claude suggested the 50 MB limit and the owner confirmed it.
 
 The ID is `DL_TOPIC_DATE_NUMBER`, where the date is the day of the decision and the number is one more than the last one used. The file name is the same. Always cite the full ID.
 
+A topic is one question, such as `ALBUM_SCHEDULE`, not a field such as `PUBLISHING`. Only one decision per topic can be in force. When the answer changes, use the same topic again.
+
 ### Fields
 
 | Field | When | Content |
 | --- | --- | --- |
 | `id`, `status`, `date` | Always | `date` is the day of the decision |
-| `decision-makers` | Always | Who settled it. The agent's name if it decided within the scope it was given |
+| `decision-makers` | Always | Who settled it, by name, separated by commas. The agent's name if it decided within the scope it was given |
 | `area`, `scope` | Always | Topic area, and what the rule applies to |
 | `rule` | Always | What to do now, including exceptions. Several lines are fine |
 | Reason, in the body | Always | One to three sentences |
-| The owner's words, in the body | When the owner settled it | `Owner's words: "..."`, or "No quote on record" |
+| The owner's words, in the body | When the owner settled it | `Owner's words: "..."`. "No quote on record" only for a decision recorded later |
 | `## Why it was dropped` section | When the status is `deprecated` | The reason, and who decided it |
 | `proposed-by` | When someone else settled it | Who proposed it |
 | `review-when` | When the rule forbids or limits something | A condition or a date |
@@ -166,7 +186,7 @@ The ID is `DL_TOPIC_DATE_NUMBER`, where the date is the day of the decision and 
 | `supersedes` | When it replaces a decision | IDs of the old decisions |
 | `depends-on` | When it must be reviewed if another decision changes | IDs of those decisions |
 | `pending-updates` | When something could not be updated yet | Other repositories or documents |
-| `recorded`, `migrated-from` | When it was moved from an old log | The day it was written here, and the old IDs |
+| `recorded`, `migrated-from` | When it was settled earlier than it is written down, or moved from an old log | The day it was written here, and the old IDs |
 | `Considered Options`, `Consequences` sections | For major decisions | As in MADR |
 
 A decision is major if it is hard to undo, affects another repository, or involves cost, personal data or publishing.
@@ -208,6 +228,7 @@ A reader should be able to act on `rule` alone. `CURRENT.md` shows `rule`, not t
 5. Update `STATUS.md` if the change finishes or opens something.
 6. Run `build`, then `check --base main`.
 7. Commit everything together. List what you cannot update yet, such as another repository, under `pending-updates`.
+8. Tell the owner which decisions you recorded, or that there were none.
 
 | Situation | What to do |
 | --- | --- |
@@ -221,15 +242,15 @@ A reader should be able to act on `rule` alone. `CURRENT.md` shows `rule`, not t
 
 ### Carry-over table
 
-When you replace a decision that had more than one rule, add this table to the new decision so that no rule disappears unnoticed. If you split a decision, put the full table in one of the new files.
+When you replace a decision that had more than one rule, add this table to the new decision so that no rule disappears unnoticed. Copy each old rule word for word. If you split a decision, put the full table in one of the new files.
 
 ```markdown
 ## <old ID> carry-over
 
 | Old rule | Result |
 | --- | --- |
-| First rule | Kept here |
-| Second rule | Dropped, because ... |
+| The first rule, as it was written | Kept here |
+| The second rule, as it was written | Dropped, and why |
 ```
 
 ### What you may still edit
@@ -242,18 +263,22 @@ The tool blocks only problems that have one right answer.
 
 | The tool blocks | The tool warns about | A reader must check |
 | --- | --- | --- |
-| Missing fields or reason | A new decision that the owner did not settle, or without the owner's words | Old rules left in a guide without an ID |
-| A decision by the owner with neither a quote nor "No quote on record" | A decision dropped without a replacement | Decisions in force that contradict each other |
+| Missing fields or reason | A new decision that the owner did not settle, or recorded later without their words | Old rules left in a guide without an ID |
+| A new decision by the owner without their words, or with an unfilled `"..."` | A decision dropped without a replacement | Decisions in force that contradict each other |
 | A decision dropped without a reason | A dependency that is no longer in force | Readings that became stricter than the original |
 | Unknown or reused IDs, missing files | A review date that has come | Whether a moved decision still means the same |
 | Guides that cite a short ID or a decision not in force | Updates still pending | Whether each restriction has a reason and exceptions |
 | A proposal that replaces an accepted decision | Changes to the body of a settled decision | Whether `STATUS.md` is true and lists all open work |
 | One-sided or circular links | Documents that cite decisions but are not listed as guides | Whether a quote is genuine |
-| A missing or short carry-over table | A status page or a rules page over 4,000 characters | Whether a check under `enforced-by` really covers the rule |
+| A carry-over table without a row for every old rule | A status page or a rules page over 4,000 characters | Whether a check under `enforced-by` really covers the rule |
 | Settled decisions rewritten or deleted | A status page more than 7 days behind the latest commit | |
-| Generated pages out of date | A rule taken off the pages because a tool checks it | |
+| Generated pages out of date | Rules that are not on the pages because a tool checks them | |
+| Two decisions in force for one topic | A new decision with the same scope as another | |
+| A decision in the wrong folder, or a broken link to one | Any file that still cites a decision that lost its force | |
 
 - Compare with your main branch: `check --base main`. Only then can the tool see which rules were added, dropped, moved or rewritten. It lists them so that the owner can confirm them.
+- A warning goes away once the branch is merged. So a rule that the owner did not settle also says "Settled by" and the name on the rules page.
+- The tool searches every file that Git does not ignore for old IDs. List files and folders that only record the past under `history` in `config.yml`.
 - Run the checker before you commit, and again in CI. Make it a separate job so that other failing tests cannot hide it.
 - Read the related sentences whenever a decision changes. Compare all guides with `CURRENT.md` when the owner asks.
 - Add a new check only for a problem that has really happened.
@@ -269,6 +294,7 @@ The tool blocks only problems that have one right answer.
 
 - Approval of a task is not approval of a policy. "Go ahead" approves that task.
 - When the owner changes a rule in conversation, record it as part of the same work.
+- When you finish, tell the owner which decisions you recorded, or that there were none. The tool cannot see a decision that nobody wrote down, but the owner can notice that it is missing.
 - Tell the owner briefly about new and dropped rules, conditions the agent added, and questions that need an answer.
 
 ## Moving from an old log
@@ -297,16 +323,19 @@ Write the change and its reason in [CHANGELOG.md](CHANGELOG.md), raise the versi
 | Reason, exceptions and review condition for restrictions | A restriction grows stricter once its reason is forgotten |
 | Replacing whole decisions, with a carry-over table | Decisions that are half in force pile up |
 | Checking citations in guides | A decision changes but a guide keeps the old rule |
+| A folder for decisions that are not in force | A search shows an old rule as if it were current |
+| Pages that load at the start | An agent starts work without having read the rules |
 | A status page that holds only open work | Status documents grow until nobody keeps them up to date |
 
 ## Limits
 
 - The tool does not understand sentences. An old rule without an ID, or a rule moved with a different meaning, has to be found by reading.
 - That mentioning the old way pulls an agent towards it comes from the authors' experience and other developers' reports, not from a study.
-- The tool cannot tell whether a decision really came from the owner. It can only point out new decisions so that someone checks.
+- The tool cannot tell whether a decision really came from the owner. An agent can invent a quote. So the owner should look at every new rule before it is merged. If agents push with an account of their own, you can also make GitHub require your review for `docs/decisions/`.
+- The tool compares topics and scopes as text. It misses two decisions on the same question that use different words.
 - Splitting shortens what an agent reads at once. A project with many rules still has many rules.
 - The 4,000 characters and the 7 days are rough choices, not measured values.
-- The decision files have been tried on one real project. The status page is new in version 1.1 and has not been tried yet. None of this has been used for a long time.
+- The decision files have been tried on two real projects, and the status page on one. None of this has been used for a long time.
 
 ## Sources
 
@@ -314,3 +343,4 @@ Write the change and its reason in [CHANGELOG.md](CHANGELOG.md), raise the versi
 - [MADR](https://adr.github.io/madr/): template and statuses
 - [Evolu, Architecture decision records for coding agents](https://www.evolu.dev/blog/architecture-decision-records-for-coding-agents): agents picking the same number, proposals kept apart from approvals
 - [OpenAI, Harness engineering](https://openai.com/index/harness-engineering/): short guides and regular clean-up
+- [Claude Code, Memory](https://code.claude.com/docs/en/memory): loading files with `@` in `CLAUDE.md`

@@ -24,5 +24,5 @@ Owner's words: "Let's do Sundays at six from now on."
 
 | Old rule | Result |
 | --- | --- |
-| One album every Friday at 19:00 | Changed to Sunday at 18:00 |
-| Skip the week if no album is ready | Kept here |
+| Publish one album every Friday at 19:00. | Changed to Sunday at 18:00 |
+| Skip the week if no album is ready. | Kept here |

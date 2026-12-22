@@ -22,11 +22,11 @@ CONFIG = "archive: docs/archive/LOG.md\nareas:\n  - Work\nguides:\n  - guide.md\
 QUOTE = 'Owner\'s words: "Do it."\n'
 
 
-def record(key, status="accepted", rules=("Rule",), extra="", body="", by="Owner", quote=QUOTE):
-    day = re.sub(r"(\d{4})(\d\d)(\d\d)", r"\1-\2-\3", key.split("_")[2])
+def record(key, status="accepted", rules=("Rule",), extra="", body="", by="Owner", quote=QUOTE, scope="All"):
+    day = "-".join(re.search(r"_(\d{4})(\d\d)(\d\d)_", key).groups())
     lines = "".join(f"  - {json.dumps(x, ensure_ascii=False)}\n" for x in rules)
     return (f"---\nid: {key}\nstatus: {status}\ndate: {day}\ndecision-makers: {by}\narea: Work\n"
-            f"scope: All\nrule:\n{lines}{extra}---\n\n# Title of {key}\n\n## Context and Problem Statement\n\nReason\n\n{quote}{body}")
+            f"scope: {scope}\nrule:\n{lines}{extra}---\n\n# Title of {key}\n\n## Context and Problem Statement\n\nReason\n\n{quote}{body}")
 
 
 class Case(unittest.TestCase):
@@ -44,7 +44,11 @@ class Case(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
 
     def add(self, key, **kwargs):
-        self.write(f"docs/decisions/{key}.md", record(key, **kwargs))
+        """Write a decision where build would put it."""
+        for path in self.root.glob(f"docs/decisions/**/{key}.md"):
+            path.unlink()
+        folder = "docs/decisions" if kwargs.get("status", "accepted") == "accepted" else "docs/decisions/inactive"
+        self.write(f"{folder}/{key}.md", record(key, **kwargs))
 
     def current(self):
         return (self.root / "docs/decisions/CURRENT.md").read_text(encoding="utf-8")
@@ -129,6 +133,31 @@ class Records(Case):
         self.add(A, quote="", by="Claude")
         self.clean()
 
+    def test_a_placeholder_is_not_a_quote(self):
+        for quote in ('Owner\'s words: "..."\n', "Owner's words: “…”\n", "Owner's words: <what they said>\n", "Owner's words:\n",
+                      "확정 원문: \"...\"\n", "Owner's words:\n\n## Decision Outcome\n\nText\n"):
+            with self.subTest(quote):
+                self.add(A, quote=quote)
+                self.blocked("no line with the owner's words")
+        for quote in ("Owner's words:\n\n> Yes, do it.\n", "확정 원문: \"ㅇㅇ\"\n", 'Owner\'s words: "👍"\n', 'Owner\'s words: "...fine"\n'):
+            with self.subTest(quote):
+                self.add(A, quote=quote)
+                self.clean()
+
+    def test_only_the_exact_name_is_the_owner(self):
+        for by, owner in (("Owner", True), ("owner", True), ("Claude, Owner", True), ("Claude (Owner not asked)", False),
+                          ("product-owner bot", False), ("Claude", False)):
+            with self.subTest(by):
+                self.assertEqual(tool.settled_by({"decision-makers": by}, "Owner"), owner)
+
+    def test_rules_the_owner_did_not_settle_are_marked(self):
+        self.add(A)
+        self.clean()
+        self.assertNotIn("Settled by", self.current())
+        self.add(A, by="Claude", quote="")
+        self.clean()
+        self.assertIn("<br>Settled by: Claude\n", self.current())
+
     def test_dropping_needs_a_reason(self):
         for heading in ("Why it was dropped", "폐기 이유"):
             with self.subTest(heading):
@@ -168,6 +197,64 @@ class Records(Case):
         self.write(f"docs/decisions/{B}.md", "broken")
         self.assertTrue(tool.build(self.root).errors)
         self.assertEqual(self.current(), before)
+
+
+class Folders(Case):
+    """Decisions that are not in force live in inactive/, so that a plain search shows it in the path."""
+
+    def test_build_moves_files(self):
+        self.write(f"docs/decisions/{A}.md", record(A, status="proposed"))
+        self.blocked(f"{A}: proposed decisions belong in docs/decisions/inactive/")
+        report = tool.build(self.root)
+        self.assertIn(f"{A}.md moved to docs/decisions/inactive/", report.notes)
+        self.assertFalse((self.root / f"docs/decisions/{A}.md").exists())
+        self.clean(build=False)
+        self.write(f"docs/decisions/inactive/{A}.md", record(A))
+        self.blocked("accepted decisions belong in docs/decisions/. Run build")
+        tool.build(self.root)
+        self.assertEqual([x.name for x in (self.root / "docs/decisions/inactive").iterdir()], [])
+        self.clean(build=False)
+
+    def test_the_same_id_twice(self):
+        self.add(A)
+        self.write(f"docs/decisions/inactive/{A}.md", record(A, status="proposed"))
+        self.blocked("two files with this id")
+        self.assertTrue(tool.build(self.root).errors)
+        self.assertTrue((self.root / f"docs/decisions/inactive/{A}.md").exists())
+
+    def test_links_that_a_move_breaks(self):
+        self.add(A, status="proposed")
+        self.write("docs/archive/LOG.md", f"# Old log\n\n## {OLD}\n\nNow [here](../decisions/{A}.md)\n")
+        self.blocked(f"docs/archive/LOG.md: link to a decision that is not there: ../decisions/{A}.md")
+        self.write("docs/archive/LOG.md", f"# Old log\n\n## {OLD}\n\nNow [here](../decisions/inactive/{A}.md)\n")
+        self.clean()
+
+
+class Topics(Case):
+    def test_one_decision_in_force_per_topic(self):
+        self.add(A)
+        self.add("DL_A_20260104_004", status="proposed")
+        self.clean()
+        self.add("DL_A_20260104_004")
+        self.blocked("in force for the same topic")
+        self.add(A, status="superseded by DL_A_20260104_004")
+        self.add("DL_A_20260104_004", extra=f"supersedes:\n  - {A}\n")
+        self.clean()
+        self.add("DL_A_MORE_20260105_005")
+        self.clean()
+
+    def test_same_scope_is_pointed_out_once(self):
+        self.add(A)
+        self.clean()
+        self.commit()
+        self.add(B)
+        self.add(C)
+        report = self.clean(base="main")
+        self.assertEqual([x.split(". ")[0] for x in report.warnings],
+                         [f"{B}: applies to the same thing as {A}", f"{C}: applies to the same thing as {A}, {B}"])
+        self.git("add", "-A")
+        self.git("commit", "-qm", "y")
+        self.assertEqual(self.clean(base="main").warnings, [])
 
 
 class Settings(Case):
@@ -344,10 +431,17 @@ class Links(Case):
                 table = f"\n## {A} {heading}\n\n| Old rule | Result |\n| --- | --- |\n| One | Kept |\n"
                 self.add(B, extra=link)
                 self.blocked("carry-over")
-                self.add(B, extra=link, body=table)
-                self.blocked("carry-over")
+                for row in ("", "| x | x |\n", "| Two | |\n", "| Two | ... |\n"):
+                    self.add(B, extra=link, body=table + row)
+                    self.blocked("say what happened to it: Two")
                 self.add(B, extra=link, body=table + "| Two | Dropped, because |\n")
                 self.clean()
+
+    def test_carry_over_rows_may_differ_in_spacing(self):
+        self.add(A, status=f"superseded by {B}", rules=("Use `a|b`  here.", "Two"))
+        table = f"\n## {A} carry-over\n\n| Old rule | Result |\n|---|---|\n| Use `a\\|b` here | Kept |\n| two. | Kept |\n"
+        self.add(B, extra=f"supersedes:\n  - {A}\n", body=table)
+        self.clean()
 
     def test_unknown_and_circular(self):
         self.add(A, extra=f"depends-on:\n  - {B}\n")
@@ -383,6 +477,24 @@ class Guides(Case):
         self.add(A)
         self.write("docs/new.md", f"Follow {A}\n")
         self.assertIn("not listed under guides", self.clean().warnings[0])
+        (self.root / "docs/new.md").unlink()
+        self.write("web/app/AGENTS.md", f"Follow {A}\n")
+        self.assertIn("web/app/AGENTS.md: cites a decision but is not listed", self.clean().warnings[0])
+
+    def test_old_ids_anywhere_in_the_repository(self):
+        self.add(A, status="deprecated", body="\n## Why it was dropped\n\nReason\n")
+        self.add(B, status="proposed")
+        self.write("src/post.py", f"# {A}, {B}\n")
+        self.write("logs/2025/note.md", f"{OLD}\n")
+        self.write("photo.bin", f"\0{A}\n")
+        self.warned(f"still cited in logs/2025/note.md ({OLD}), src/post.py ({A}). Update them")
+        self.write("docs/decisions/config.yml", CONFIG + "history:\n  - logs/\n")
+        self.warned(f"still cited in src/post.py ({A}). Update them")
+        self.write(".gitignore", "src/\n")
+        self.commit()
+        self.assertEqual(self.clean().warnings, [])
+        self.write("docs/decisions/config.yml", CONFIG + "history:\n  - lgos\n")
+        self.blocked("history names a missing file or folder: lgos")
 
 
 class History(Case):
@@ -417,11 +529,16 @@ class History(Case):
         self.assertEqual(self.clean(base="main").warnings, [])
         self.add(B, by="Claude", quote="")
         self.warned(f"{B}: newly in force, settled by Claude and not by the owner", base="main")
-        self.add(B, quote="No quote on record\n")
+        for quote in ("No quote on record\n", 'Owner\'s words: "..." No quote on record\n'):
+            self.add(B, quote=quote)
+            self.blocked("a new decision needs the owner's own words", base="main")
+        self.add(B, quote="No quote on record\n", extra="recorded: 2026-01-02\n")
+        self.blocked("a new decision needs the owner's own words", base="main")
+        self.add(B, quote="No quote on record\n", extra="recorded: 2026-02-01\n")
         self.warned("without the owner's own words", base="main")
-        self.add(B, quote="No quote on record\n", extra=f"recorded: 2026-02-01\nmigrated-from:\n  - {OLD}\n")
+        self.add(B, quote="No quote on record\n", scope="Other", extra=f"recorded: 2026-02-01\nmigrated-from:\n  - {OLD}\n")
         self.assertEqual(self.clean(base="main").warnings, [])
-        self.add(B)
+        self.add(B, scope="Other")
         report = self.clean(base="main")
         self.assertEqual(report.warnings, [])
         self.assertIn(f"new in force since main: {B}", report.notes)
@@ -454,10 +571,25 @@ class History(Case):
         self.clean()
         self.commit()
         self.add(A, extra="enforced-by: lint.py\n")
-        self.warned(f"{A}: taken off the rules pages because lint.py checks it", base="main")
+        self.warned(f"{A}: its rules are not on the rules pages because lint.py checks them", base="main")
         self.write(f"docs/decisions/{A}.md", record(A).replace("area: Work", "area: Play"))
         report = self.clean(base="main")
         self.assertIn(f"moved to another area since main: {A} (Work > Play)", report.notes)
+
+    def test_a_new_decision_checked_by_a_tool_is_reported(self):
+        self.write("lint.py", "")
+        self.commit()
+        self.add(A, extra="enforced-by: lint.py\n")
+        self.warned(f"{A}: its rules are not on the rules pages because lint.py checks them", base="main")
+
+    def test_a_decision_from_before_inactive_existed(self):
+        self.write(f"docs/decisions/{A}.md", record(A, status=f"superseded by {B}"))
+        self.write(f"docs/decisions/{B}.md", record(B, extra=f"supersedes:\n  - {A}\n"))
+        self.commit()
+        tool.build(self.root)
+        self.assertEqual(self.clean(base="main", build=False).warnings, [])
+        (self.root / f"docs/decisions/inactive/{A}.md").unlink()
+        self.blocked(f"{A}.md: a settled decision was deleted", base="main")
 
     def test_branch_is_compared_with_where_it_started(self):
         self.add(A)

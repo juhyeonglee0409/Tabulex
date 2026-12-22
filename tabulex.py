@@ -2,11 +2,11 @@
 # Copyright (c) 2026 juhyeonglee0409. MIT License: https://github.com/juhyeonglee0409/Tabulex/blob/main/LICENSE
 """Tabulex: check decision records and generate docs/decisions/CURRENT.md.
 
-  python3 tabulex.py build               regenerate CURRENT.md
+  python3 tabulex.py build               regenerate CURRENT.md, and keep decisions that are not in force in inactive/
   python3 tabulex.py check               check format, links and CURRENT.md; never edits a file
   python3 tabulex.py check --base main   also compare with main: rules added, dropped or rewritten since
 
-Run it from the root of your repository, or pass --root. It needs Python 3.9+ and PyYAML.
+Run it from the root of your repository, or pass --root. It needs Git, Python 3.9+ and PyYAML.
 Exit code: 1 if something is blocked, 0 if there are only warnings.
 The rules are in RULES.md at https://github.com/juhyeonglee0409/Tabulex
 """
@@ -24,8 +24,9 @@ from pathlib import Path
 
 import yaml
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 FOLDER = "docs/decisions"
+INACTIVE = "docs/decisions/inactive"  # proposals and decisions that lost their force
 ID = re.compile(r"DL_[A-Z0-9_]+?_(\d{8})_\d{3}[A-Z]?(?![A-Za-z0-9])")
 SHORT_ID = re.compile(r"(?<![A-Za-z0-9_])DL_\d+[A-Z]?(?![A-Za-z0-9_])")
 SUPERSEDED = re.compile(r"superseded by (DL_\w+(?:, DL_\w+)*)")
@@ -36,10 +37,11 @@ OPTIONAL = ("recorded", "proposed-by", "review-when", "enforced-by") + LISTS[1:]
 FROZEN = ("date", "decision-makers", "scope", "rule", "supersedes", "migrated-from")
 CONTEXT = "## Context and Problem Statement"
 CARRY_OVER = "(?:carry-over|항목별 처리)"
-QUOTE = re.compile(r"(?:owner['’]s words|확정 원문)[^\n:]*:\s*\S", re.I)
+QUOTE = re.compile(r"(?:owner['’]s words|확정 원문)[^\n:]*:\s*(\S.*?)(?=\n\s*\n|\Z)", re.I | re.S)
 NO_QUOTE = re.compile(r"no quote on record|원문 없음", re.I)
 DROPPED = re.compile(r"^## (?:Why it was dropped|폐기 이유)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
 NOT_RECORDS = ("CURRENT.md", "README.md")
+SIGNPOSTS = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
 PAGE_LIMIT = 4_000  # characters in the status page and in each generated page
 STALE_DAYS = 7
 
@@ -51,7 +53,7 @@ TEXT = {
                   "Open a decision file only to see the reason or to propose a change."),
         "area-intro": "In force together with the rules in [CURRENT.md](../CURRENT.md).",
         "others": ("Other areas", "Before you start, read the page of every area your task touches."),
-        "scope": "Applies to", "source": "Source", "review": "Review when", "owner": "Owner",
+        "scope": "Applies to", "source": "Source", "review": "Review when", "owner": "Owner", "settled": "Settled by",
         "enforced": "Checked by a tool, so not repeated here",
     },
     "ko": {
@@ -61,7 +63,7 @@ TEXT = {
                   "이유가 필요하거나 규칙을 바꾸자고 할 때만 결정 파일을 연다."),
         "area-intro": "[CURRENT.md](../CURRENT.md)의 규칙과 함께 유효하다.",
         "others": ("다른 분야", "작업과 관련된 분야의 파일을 모두 읽고 시작한다."),
-        "scope": "적용 범위", "source": "근거", "review": "다시 볼 때", "owner": "사용자",
+        "scope": "적용 범위", "source": "근거", "review": "다시 볼 때", "owner": "사용자", "settled": "정한 사람",
         "enforced": "도구가 검사하므로 여기에 풀어 적지 않는다",
     },
 }
@@ -82,6 +84,7 @@ class Loader(yaml.BaseLoader):
 class Decision:
     meta: dict
     body: str
+    folder: str = FOLDER
 
     @property
     def id(self):
@@ -95,6 +98,14 @@ class Decision:
     def successors(self):
         found = SUPERSEDED.fullmatch(self.status)
         return found[1].split(", ") if found else []
+
+    @property
+    def home(self):
+        return FOLDER if self.status == "accepted" else INACTIVE
+
+    @property
+    def topic(self):
+        return re.fullmatch(r"DL_(.+)_\d{8}_\d{3}[A-Z]?", self.id)[1]
 
     @property
     def title(self):
@@ -124,7 +135,7 @@ def load_config(root):
     except yaml.YAMLError as error:
         raise SystemExit(f"tabulex: cannot read {path}: {error}")
     known = {"language": str, "owner": str, "status": str, "archive": str, "areas": list, "always-read": list,
-             "guides": list, "history-sections": dict}
+             "guides": list, "history-sections": dict, "history": list}
     problems = [f"unknown setting: {x}" for x in config if x not in known]
     problems += [f"{k} must be a {t.__name__}" for k, t in known.items() if config.get(k) and not isinstance(config[k], t)]
     if not config.get("areas"):
@@ -197,7 +208,7 @@ def field_errors(meta, body, stem, areas, owner):
     context = re.search(rf"^{re.escape(CONTEXT)}\n(.*?)(?=^## |\Z)", body, re.M | re.S)
     if not context or not context[1].strip():
         out.append(f"no reason under '{CONTEXT}'")
-    if meta["status"] == "accepted" and settled_by(meta, owner) and not QUOTE.search(body) and not NO_QUOTE.search(body):
+    if meta["status"] == "accepted" and settled_by(meta, owner) and not quoted(body) and not NO_QUOTE.search(body):
         out.append("no line with the owner's words. Add \"Owner's words: ...\" or \"No quote on record\"")
     if meta["status"] == "deprecated" and not dropped_because(body):
         out.append("dropped without a reason. Add '## Why it was dropped'")
@@ -207,7 +218,18 @@ def field_errors(meta, body, stem, areas, owner):
 
 
 def settled_by(meta, owner):
-    return owner.lower() in meta["decision-makers"].lower()
+    """True if the owner is one of the names, separated by commas, under decision-makers."""
+    return owner.casefold() in (x.strip().casefold() for x in meta["decision-makers"].split(","))
+
+
+def filled_in(text):
+    """False for a placeholder such as "..." or <what the owner said>."""
+    text = text.strip(" \t\n\"'“”‘’«»「」*_>.…-")
+    return bool(text) and not text.startswith(("<", "#"))
+
+
+def quoted(body):
+    return any(filled_in(NO_QUOTE.sub("", x)) for x in QUOTE.findall(body))
 
 
 def dropped_because(body):
@@ -215,20 +237,24 @@ def dropped_because(body):
     return found[1].strip() if found else ""
 
 
+def record_files(root):
+    return [x for folder in (FOLDER, INACTIVE) for x in sorted((root / folder).glob("*.md")) if x.name not in NOT_RECORDS]
+
+
 def load(root, report):
     config, decisions = load_config(root), {}
-    for path in sorted((root / FOLDER).glob("*.md")):
-        if path.name in NOT_RECORDS:
-            continue
+    for path in record_files(root):
         try:
             meta, body = parse(read(path))
             problems = field_errors(meta, body, path.stem, config["areas"], config["owner"])
+            if not problems and meta["id"] in decisions:
+                problems = ["there are two files with this id"]
         except (ValueError, yaml.YAMLError) as error:
             problems = [str(error)]
         if problems:
             report.errors += [f"{path.name}: {x}" for x in problems]
         else:
-            decisions[meta["id"]] = Decision(meta, body)
+            decisions[meta["id"]] = Decision(meta, body, path.parent.relative_to(root).as_posix())
     return config, decisions
 
 
@@ -242,11 +268,16 @@ def archived_ids(root, config, report):
     return re.findall(r"^## (DL_\w+)", read(path), re.M)
 
 
+def plain(text):
+    """Text without the differences in spacing and escaping between a rule and a table cell."""
+    return " ".join(text.replace("\\|", "|").split()).rstrip(".").casefold()
+
+
 def carried(new, old):
-    """Number of rows in the new decision's '## <old ID> carry-over' table."""
+    """The old rules that have a filled-in row in the new decision's '## <old ID> carry-over' table."""
     section = re.search(rf"^## {re.escape(old.id)} {CARRY_OVER}\s*\n(.*?)(?=^## |\Z)", new.body, re.M | re.S)
-    rows = [x for x in section[1].splitlines() if x.startswith("|")] if section else []
-    return max(0, len(rows) - 2)
+    rows = [re.split(r"(?<!\\)\|", x.strip()) for x in section[1].splitlines() if x.startswith("|")] if section else []
+    return {plain(x[1]) for x in rows if len(x) > 2 and filled_in(x[2])}
 
 
 def missing_paths(root, rules):
@@ -281,10 +312,13 @@ def check_links(root, decisions, archive, report):
             for ref in d.get("supersedes"):
                 if ref in decisions and key not in decisions[ref].successors:
                     err(f"{key}: the status of {ref} must be 'superseded by {key}'")
-        rules = len(d.get("rule"))
         news = [decisions[x] for x in d.successors if x in decisions]
-        if news and rules > 1 and max(carried(x, d) for x in news) < rules:
-            err(f"{key}: had {rules} rules, but no successor has a '## {key} carry-over' table that covers them all")
+        if news and len(d.get("rule")) > 1:
+            kept = set().union(*(carried(x, d) for x in news))
+            for rule in (x for x in d.get("rule") if plain(x) not in kept):
+                err(f"{key}: copy this rule into a '## {key} carry-over' table in the new decision and say what happened to it: {rule}")
+        if d.folder != d.home:
+            err(f"{key}: {d.status.split()[0]} decisions belong in {d.home}/. Run build")
         if d.status == "accepted":
             for path in missing_paths(root, d.get("rule")):
                 err(f"{key}: rule points to a missing file: {path}")
@@ -300,6 +334,11 @@ def check_links(root, decisions, archive, report):
                 warn(f"{key}: review date reached: {when}")
     for name in ("supersedes", "depends-on"):
         check_cycle(name, decisions, report)
+    topics = {}
+    for d in (x for x in decisions.values() if x.status == "accepted"):
+        topics.setdefault(d.topic, []).append(d.id)
+    for ids in (x for x in topics.values() if len(x) > 1):
+        err(f"{' and '.join(ids)} are in force for the same topic. Let one replace the other, or give the new one a topic of its own")
 
 
 def check_cycle(name, decisions, report):
@@ -359,14 +398,42 @@ def check_guides(root, config, decisions, archive, report):
                     report.errors.append(f"{where}: cites a decision that is not in force: {ref} ({decisions[ref].status})")
             for ref in SHORT_ID.findall(line):
                 report.errors.append(f"{name}:{number}: use the full id instead of {ref}")
-    for path in sorted(root.glob("docs/*.md")) + sorted(root.glob("*.md")):
-        name = path.relative_to(root).as_posix()
-        if name not in guides and any(x[0] in decisions for x in ID.finditer(read(path))):
+    check_other_files(root, config, guides, decisions, archive, report)
+
+
+def check_other_files(root, config, guides, decisions, archive, report):
+    """Look through every file that git does not ignore for guides nobody listed, old decisions and broken links."""
+    past = [x.rstrip("/") for x in config.get("history") or []]
+    report.errors += [f"config.yml: history names a missing file or folder: {x}" for x in past if not (root / x).exists()]
+    retired = {*archive, *(d.id for d in decisions.values() if d.status not in ("accepted", "proposed"))}
+    found = git(root, "grep", "--no-index", "--exclude-standard", "-lIzE", "DL_[A-Z0-9_]+_[0-9]{8}_[0-9]{3}").stdout
+    outdated = []
+    for name in sorted(filter(None, found.split("\0"))):
+        if any(name == x or name.startswith(f"{x}/") for x in past):
+            continue
+        text = (root / name).read_text(encoding="utf-8", errors="replace")
+        for link in re.findall(r"\]\((?![a-z]+:)([^)#\s]*DL_\w+\.md)", text) if name.endswith(".md") else []:
+            if not (root / name).parent.joinpath(link).exists():
+                report.errors.append(f"{name}: link to a decision that is not there: {link}")
+        if name in guides or name == config.get("archive") or name.startswith((f"{FOLDER}/", "docs/archive/")):
+            continue
+        cited = {x[0] for x in ID.finditer(text)}
+        signpost = Path(name).name in SIGNPOSTS or re.fullmatch(r"(docs/)?[^/]+\.md", name)
+        if signpost and cited & decisions.keys():
             report.warnings.append(f"{name}: cites a decision but is not listed under guides in config.yml")
+        if cited & retired:
+            outdated.append(f"{name} ({', '.join(sorted(cited & retired))})")
+    if outdated:
+        more = f" and {len(outdated) - 10} more" if len(outdated) > 10 else ""
+        report.warnings.append(f"decisions no longer in force are still cited in {', '.join(outdated[:10])}{more}. "
+                               "Update them, or list files that only record the past under history in config.yml")
 
 
 def git(root, *args):
-    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8")
+    try:
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        raise SystemExit("tabulex: git is not installed")
 
 
 def check_status(root, config, report):
@@ -388,14 +455,14 @@ def check_status(root, config, report):
 def compare(root, base, config, decisions, report):
     """Compare with the decisions at base: which are new, replaced, dropped, rewritten or deleted."""
     fork = git(root, "merge-base", base, "HEAD").stdout.strip() or base
-    listing = git(root, "ls-tree", "--name-only", fork, f"{FOLDER}/")
+    listing = git(root, "ls-tree", "-r", "--name-only", fork, f"{FOLDER}/")
     if listing.returncode:
         report.errors.append(f"cannot read the base commit: {base}")
         return
-    before, moved = {}, []
-    for name in listing.stdout.split():
+    before, moved, hidden, files = {}, [], [], {x.name for x in record_files(root)}
+    for name in listing.stdout.splitlines():
         path = Path(name)
-        if path.suffix != ".md" or path.name in NOT_RECORDS:
+        if path.suffix != ".md" or path.name in NOT_RECORDS or path.parent.as_posix() not in (FOLDER, INACTIVE):
             continue
         try:
             old, body = parse(git(root, "show", f"{fork}:./{name}").stdout)
@@ -404,7 +471,7 @@ def compare(root, base, config, decisions, report):
         before[path.stem] = old.get("status")
         if old.get("status") == "proposed":
             continue
-        if not (root / name).exists():
+        if path.name not in files:
             report.errors.append(f"{path.name}: a settled decision was deleted")
         elif path.stem in decisions:
             new = decisions[path.stem]
@@ -417,20 +484,30 @@ def compare(root, base, config, decisions, report):
                 report.errors.append(f"{path.name}: an accepted decision cannot become rejected. Use deprecated and give the reason")
             if old.get("status") == new.status == "accepted":
                 if new.meta.get("enforced-by") and not old.get("enforced-by"):
-                    report.warnings.append(f"{path.stem}: taken off the rules pages because {new.meta['enforced-by']} checks it. "
-                                           "Make sure the check covers every rule in it")
+                    hidden.append(new)
                 if old.get("area") != new.meta["area"]:
                     moved.append(f"{path.stem} ({old.get('area')} > {new.meta['area']})")
             if DROPPED.sub("", body).strip() != DROPPED.sub("", new.body).strip():
                 report.warnings.append(f"{path.name}: the body of a settled decision changed. Make sure it is only a correction")
     new = [d for d in decisions.values() if d.status == "accepted" and before.get(d.id) != "accepted"]
     gone = [d for d in decisions.values() if d.status != "accepted" and before.get(d.id) == "accepted"]
+    for d in hidden + [x for x in new if x.meta.get("enforced-by")]:
+        report.warnings.append(f"{d.id}: its rules are not on the rules pages because {d.meta['enforced-by']} checks them. "
+                               "Make sure the check covers every one")
     for d in new:
+        same = [x.id for x in decisions.values() if x.status == "accepted" and plain(x.meta["scope"]) == plain(d.meta["scope"])
+                and (x not in new or new.index(x) < new.index(d))]
+        if same:
+            report.warnings.append(f"{d.id}: applies to the same thing as {', '.join(same)}. Make sure they do not contradict each other")
         if not settled_by(d.meta, config["owner"]):
             report.warnings.append(f"{d.id}: newly in force, settled by {d.meta['decision-makers']} and not by the owner. "
                                    "Tell the owner, and make sure it was within the scope given")
-        elif NO_QUOTE.search(d.body) and "migrated-from" not in d.meta:
+        elif quoted(d.body) or "migrated-from" in d.meta:
+            continue
+        elif d.meta.get("recorded", "") > d.meta["date"]:
             report.warnings.append(f"{d.id}: newly in force without the owner's own words. Ask the owner to confirm it")
+        else:
+            report.errors.append(f"{d.id}: a new decision needs the owner's own words. Copy them, or leave it proposed until the owner confirms it")
     for d in gone:
         if d.status == "deprecated":
             report.warnings.append(f"{d.id}: dropped without a replacement. Make sure the owner decided this")
@@ -448,6 +525,8 @@ def render_area(config, decisions, area, up=""):
         out += [f"### {d.title}", "", f"{text['scope']}: {d.meta['scope']}", ""]
         out += [f"- {' '.join(x.split())}" for x in d.get("rule")]
         tail = f"{text['source']}: [{d.id}]({up}{d.id}.md)"
+        if not settled_by(d.meta, config["owner"]):
+            tail += f"<br>{text['settled']}: {d.meta['decision-makers']}"
         if d.meta.get("review-when"):
             tail += f"<br>{text['review']}: {d.meta['review-when']}"
         out += ["", tail, ""]
@@ -493,6 +572,10 @@ def build(root):
         pages = render(config, decisions)
         for path in leftovers(root, pages):
             path.unlink()
+        for d in (x for x in decisions.values() if x.folder != x.home):
+            (root / d.home).mkdir(exist_ok=True)
+            (root / d.folder / f"{d.id}.md").rename(root / d.home / f"{d.id}.md")
+            report.notes.append(f"{d.id}.md moved to {d.home}/")
         for name, text in pages.items():
             path = root / FOLDER / name
             path.parent.mkdir(exist_ok=True)
@@ -527,7 +610,7 @@ def check(root, base=None):
     if waiting:
         report.notes.append("waiting for a decision: " + ", ".join(waiting))
     active = [d for d in decisions.values() if d.status == "accepted"]
-    unquoted = sum(bool(NO_QUOTE.search(d.body)) for d in active)
+    unquoted = sum(not quoted(d.body) for d in active)
     report.notes.append(f"{len(active)} decisions in force, {unquoted} without the owner's own words")
     return report
 

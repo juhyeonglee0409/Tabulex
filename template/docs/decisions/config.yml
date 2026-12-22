@@ -26,6 +26,10 @@ guides:
 # Optional: an old log that is no longer in force. Its entries start with "## DL_..."
 # archive: docs/archive/DECISION_LOG.md
 
+# Optional: files and folders that only record the past. The checker does not look for old citations in them.
+# history:
+#   - docs/meeting-notes
+
 # Optional: sections of a guide that record the past and may cite old decisions
 # history-sections:
 #   docs/guide.md:
