@@ -89,3 +89,7 @@ It does not understand sentences. It cannot tell that a guide states an old rule
 ## Status
 
 Version 1. It has been tried on one real project and has not been reviewed independently.
+
+## License
+
+[MIT](LICENSE)

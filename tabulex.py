@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 juhyeonglee0409. MIT License: https://github.com/juhyeonglee0409/Tabulex/blob/main/LICENSE
 """Tabulex: check decision records and generate docs/decisions/CURRENT.md.
 
   python3 tabulex.py build              regenerate CURRENT.md
