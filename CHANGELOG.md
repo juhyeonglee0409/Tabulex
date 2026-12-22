@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2
+
+**Changed**
+
+- The tool warns when a rules page passes 4,000 characters instead of 10,000, the same limit as the status page. A long page of rules scatters attention just as a long status page does.
+- The rules now say how to shorten a rules page: split by area, move rules to where they are needed, leave checks to tools, then merge or drop.
+
+**Added**
+
+- `enforced-by` names the script or test that checks a decision. The pages then show only the title. The tool warns whenever a rule is taken off the pages this way.
+- `check --base` lists decisions that moved to another area.
+
+**To update a copy**
+
+1. Replace `tabulex.py`.
+2. Run `build` and `check --base main`. If a page is now too long, follow [When `CURRENT.md` gets long](RULES.md#when-currentmd-gets-long).
+
 ## 1.1
 
 **Added**

@@ -253,7 +253,19 @@ class Areas(Case):
         self.add(A, rules=("x" * tool.PAGE_LIMIT,))
         self.warned("Set always-read")
         self.split("Work")
-        self.warned("Split an area")
+        self.warned("Keep only what every task needs")
+        self.split("소재와 주장")
+        tool.build(self.root)
+        self.warned("ask the owner which rules to merge or drop", build=False)
+
+    def test_rules_checked_by_a_tool(self):
+        self.split("Work")
+        self.add(A, rules=("First rule",), extra="enforced-by: scripts/lint.py\n")
+        self.blocked("enforced-by names a missing file")
+        self.write("scripts/lint.py", "")
+        self.clean()
+        self.assertNotIn("First rule", self.current())
+        self.assertIn(f"- [Title of {A}]({A}.md): `scripts/lint.py`\n", self.current())
 
 
 class Status(Case):
@@ -276,9 +288,9 @@ class Status(Case):
         self.blocked("MASTER_CONTEXT.md:2: cites a decision that is not in force")
 
     def test_long_page(self):
-        self.write("MASTER_CONTEXT.md", "가" * tool.STATUS_LIMIT)
+        self.write("MASTER_CONTEXT.md", "가" * tool.PAGE_LIMIT)
         self.assertEqual(self.clean().warnings, [])
-        self.write("MASTER_CONTEXT.md", "가" * (tool.STATUS_LIMIT + 1))
+        self.write("MASTER_CONTEXT.md", "가" * (tool.PAGE_LIMIT + 1))
         self.warned("Take out finished work")
 
     def test_left_behind(self):
@@ -434,6 +446,18 @@ class History(Case):
                          [f"{A}: dropped without a replacement. Make sure the owner decided this"])
         self.add(A, status="rejected")
         self.blocked("cannot become rejected", base="main")
+
+    def test_hidden_and_moved_rules_are_reported(self):
+        self.write("docs/decisions/config.yml", CONFIG.replace("  - Work\n", "  - Work\n  - Play\n"))
+        self.write("lint.py", "")
+        self.add(A)
+        self.clean()
+        self.commit()
+        self.add(A, extra="enforced-by: lint.py\n")
+        self.warned(f"{A}: taken off the rules pages because lint.py checks it", base="main")
+        self.write(f"docs/decisions/{A}.md", record(A).replace("area: Work", "area: Play"))
+        report = self.clean(base="main")
+        self.assertIn(f"moved to another area since main: {A} (Work > Play)", report.notes)
 
     def test_branch_is_compared_with_where_it_started(self):
         self.add(A)

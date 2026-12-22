@@ -14,7 +14,7 @@ areas:
   - Workflow
   - Product
 
-# Optional, once CURRENT.md gets long: areas that every task needs.
+# Optional, once CURRENT.md gets long: areas that every task needs, whatever it is.
 # The other areas move to pages of their own in docs/decisions/areas/
 # always-read:
 #   - Workflow

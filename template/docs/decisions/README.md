@@ -1,6 +1,6 @@
 # Recording decisions
 
-This repository follows [Tabulex](https://github.com/juhyeonglee0409/Tabulex) version 1.1. The rules in force are in [CURRENT.md](CURRENT.md), and open work is in [STATUS.md](../STATUS.md). Read those two day to day. If `CURRENT.md` links to pages for other areas, read the ones your task touches. Open a decision only for its reason or to propose a change.
+This repository follows [Tabulex](https://github.com/juhyeonglee0409/Tabulex) version 1.2. The rules in force are in [CURRENT.md](CURRENT.md), and open work is in [STATUS.md](../STATUS.md). Read those two day to day. If `CURRENT.md` links to pages for other areas, read the ones your task touches. Open a decision only for its reason or to propose a change.
 
 ## Add a decision
 
@@ -51,6 +51,7 @@ To drop a decision without a replacement, set its status to `deprecated` and add
 | Field | Use it when |
 | --- | --- |
 | `review-when` | the rule forbids or limits something |
+| `enforced-by` | a script or test checks every rule in it. Give its path |
 | `supersedes` | it replaces a decision |
 | `depends-on` | it must be reviewed if another decision changes |
 | `pending-updates` | another repository or document still has to be updated |

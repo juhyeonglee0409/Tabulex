@@ -13,7 +13,7 @@ When several AI agents work on a project one after another, decisions go wrong i
 
 Tabulex gives agents two short pages to read:
 
-- **`CURRENT.md`: what to follow.** It is generated from decision files, one per decision, and holds only the rules in force. Reasons and history stay in the decision files until someone needs them.
+- **`CURRENT.md`: what to follow.** It is generated from decision files, one per decision, and holds only the rules in force. Reasons and history stay in the decision files until someone needs them. When the page gets long, it splits by area, so that an agent reads only what its task needs.
 - **`STATUS.md`: what is going on.** It is written by hand and holds only open work. Finished items come out.
 
 ## What it looks like
@@ -99,7 +99,7 @@ It does not understand sentences. It cannot tell that a guide states an old rule
 
 ## Status
 
-Version 1.1 ([changes](CHANGELOG.md)). The decision files have been tried on one real project. The status page is new and has not been tried yet.
+Version 1.2 ([changes](CHANGELOG.md)). The decision files have been tried on one real project. The status page is new and has not been tried yet.
 
 ## License
 

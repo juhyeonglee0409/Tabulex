@@ -1,4 +1,4 @@
-# Tabulex rules, version 1.1
+# Tabulex rules, version 1.2
 
 [한국어](RULES.ko.md)
 
@@ -64,10 +64,16 @@ docs/archive/                old logs that no longer have force
 
 ### When `CURRENT.md` gets long
 
-Rules add up. The tool warns when a generated page passes 10,000 characters. Then list the areas that every task needs under `always-read` in `config.yml`. `CURRENT.md` keeps those in full and links to one page for each other area, with the titles of its decisions.
+A long page of rules scatters attention, and rules do not finish by themselves the way work does. Someone has to take them out. The tool warns when a rules page passes 4,000 characters. Then do this, in order:
 
-- Read `CURRENT.md` and the page of every area your task touches. If you are not sure, read the page.
-- Keep rules that nobody may miss, such as approvals, privacy and safety, in an area that is always read.
+1. **Split by area.** List the areas under `always-read` in `config.yml` that every task needs, whatever it is. `CURRENT.md` keeps those in full and links to one page for each other area, with the titles of its decisions.
+2. **Move rules to where they are needed.** A rule that matters only for one kind of work belongs in the area of that work, not in `CURRENT.md`. Keep approvals, privacy and safety in an area that is always read.
+3. **Leave to a tool what a tool can check.** If a script or test catches every breach of a decision, name that file under `enforced-by`. The pages then show only its title. If the check covers only some of its rules, split the decision first.
+4. **Merge or drop.** The agent lists candidates, such as rules that overlap or whose `review-when` has come, and the owner decides.
+
+Never shorten a rule by leaving out a condition just to get under the limit.
+
+To work, read `CURRENT.md` and the page of every area your task touches. If you are not sure whether an area matters, read its page.
 
 ## The status page
 
@@ -156,6 +162,7 @@ The ID is `DL_TOPIC_DATE_NUMBER`, where the date is the day of the decision and 
 | `## Why it was dropped` section | When the status is `deprecated` | The reason, and who decided it |
 | `proposed-by` | When someone else settled it | Who proposed it |
 | `review-when` | When the rule forbids or limits something | A condition or a date |
+| `enforced-by` | When a script or test checks every rule in it | Path of that file |
 | `supersedes` | When it replaces a decision | IDs of the old decisions |
 | `depends-on` | When it must be reviewed if another decision changes | IDs of those decisions |
 | `pending-updates` | When something could not be updated yet | Other repositories or documents |
@@ -227,7 +234,7 @@ When you replace a decision that had more than one rule, add this table to the n
 
 ### What you may still edit
 
-You may update the status, `review-when`, `depends-on`, `pending-updates` and typos in the body, and add the reason when you drop a decision. Leave `rule`, `scope`, the dates, the decision-makers and the `supersedes` links as they were. Never delete a decision file.
+You may update the status, `area`, `review-when`, `enforced-by`, `depends-on`, `pending-updates` and typos in the body, and add the reason when you drop a decision. Leave `rule`, `scope`, the dates, the decision-makers and the `supersedes` links as they were. Never delete a decision file.
 
 ## Checks
 
@@ -242,11 +249,11 @@ The tool blocks only problems that have one right answer.
 | Guides that cite a short ID or a decision not in force | Updates still pending | Whether each restriction has a reason and exceptions |
 | A proposal that replaces an accepted decision | Changes to the body of a settled decision | Whether `STATUS.md` is true and lists all open work |
 | One-sided or circular links | Documents that cite decisions but are not listed as guides | Whether a quote is genuine |
-| A missing or short carry-over table | A status page over 4,000 characters, or a rules page over 10,000 | |
+| A missing or short carry-over table | A status page or a rules page over 4,000 characters | Whether a check under `enforced-by` really covers the rule |
 | Settled decisions rewritten or deleted | A status page more than 7 days behind the latest commit | |
-| Generated pages out of date | | |
+| Generated pages out of date | A rule taken off the pages because a tool checks it | |
 
-- Compare with your main branch: `check --base main`. Only then can the tool see which rules were added, dropped or rewritten. It lists them so that the owner can confirm them.
+- Compare with your main branch: `check --base main`. Only then can the tool see which rules were added, dropped, moved or rewritten. It lists them so that the owner can confirm them.
 - Run the checker before you commit, and again in CI. Make it a separate job so that other failing tests cannot hide it.
 - Read the related sentences whenever a decision changes. Compare all guides with `CURRENT.md` when the owner asks.
 - Add a new check only for a problem that has really happened.
@@ -297,7 +304,8 @@ Write the change and its reason in [CHANGELOG.md](CHANGELOG.md), raise the versi
 - The tool does not understand sentences. An old rule without an ID, or a rule moved with a different meaning, has to be found by reading.
 - That mentioning the old way pulls an agent towards it comes from the authors' experience and other developers' reports, not from a study.
 - The tool cannot tell whether a decision really came from the owner. It can only point out new decisions so that someone checks.
-- The character limits and the 7 days are rough choices, not measured values.
+- Splitting shortens what an agent reads at once. A project with many rules still has many rules.
+- The 4,000 characters and the 7 days are rough choices, not measured values.
 - The decision files have been tried on one real project. The status page is new in version 1.1 and has not been tried yet. None of this has been used for a long time.
 
 ## Sources

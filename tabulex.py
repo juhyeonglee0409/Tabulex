@@ -24,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 FOLDER = "docs/decisions"
 ID = re.compile(r"DL_[A-Z0-9_]+?_(\d{8})_\d{3}[A-Z]?(?![A-Za-z0-9])")
 SHORT_ID = re.compile(r"(?<![A-Za-z0-9_])DL_\d+[A-Z]?(?![A-Za-z0-9_])")
@@ -32,7 +32,7 @@ SUPERSEDED = re.compile(r"superseded by (DL_\w+(?:, DL_\w+)*)")
 STATUSES = ("proposed", "accepted", "rejected", "deprecated")
 REQUIRED = ("id", "status", "date", "decision-makers", "area", "scope", "rule")
 LISTS = ("rule", "supersedes", "depends-on", "migrated-from", "pending-updates")
-OPTIONAL = ("recorded", "proposed-by", "review-when") + LISTS[1:]
+OPTIONAL = ("recorded", "proposed-by", "review-when", "enforced-by") + LISTS[1:]
 FROZEN = ("date", "decision-makers", "scope", "rule", "supersedes", "migrated-from")
 CONTEXT = "## Context and Problem Statement"
 CARRY_OVER = "(?:carry-over|항목별 처리)"
@@ -40,8 +40,7 @@ QUOTE = re.compile(r"(?:owner['’]s words|확정 원문)[^\n:]*:\s*\S", re.I)
 NO_QUOTE = re.compile(r"no quote on record|원문 없음", re.I)
 DROPPED = re.compile(r"^## (?:Why it was dropped|폐기 이유)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
 NOT_RECORDS = ("CURRENT.md", "README.md")
-PAGE_LIMIT = 10_000  # characters in one generated page
-STATUS_LIMIT = 4_000  # characters in the status page
+PAGE_LIMIT = 4_000  # characters in the status page and in each generated page
 STALE_DAYS = 7
 
 TEXT = {
@@ -53,6 +52,7 @@ TEXT = {
         "area-intro": "In force together with the rules in [CURRENT.md](../CURRENT.md).",
         "others": ("Other areas", "Before you start, read the page of every area your task touches."),
         "scope": "Applies to", "source": "Source", "review": "Review when", "owner": "Owner",
+        "enforced": "Checked by a tool, so not repeated here",
     },
     "ko": {
         "title": "현재 규칙",
@@ -62,6 +62,7 @@ TEXT = {
         "area-intro": "[CURRENT.md](../CURRENT.md)의 규칙과 함께 유효하다.",
         "others": ("다른 분야", "작업과 관련된 분야의 파일을 모두 읽고 시작한다."),
         "scope": "적용 범위", "source": "근거", "review": "다시 볼 때", "owner": "사용자",
+        "enforced": "도구가 검사하므로 여기에 풀어 적지 않는다",
     },
 }
 
@@ -287,6 +288,8 @@ def check_links(root, decisions, archive, report):
         if d.status == "accepted":
             for path in missing_paths(root, d.get("rule")):
                 err(f"{key}: rule points to a missing file: {path}")
+            if d.meta.get("enforced-by") and not (root / d.meta["enforced-by"]).is_file():
+                err(f"{key}: enforced-by names a missing file: {d.meta['enforced-by']}")
             for ref in d.get("depends-on"):
                 if ref in decisions and decisions[ref].status != "accepted":
                     warn(f"{key}: depends on {ref}, which is not in force. Review this decision")
@@ -372,8 +375,8 @@ def check_status(root, config, report):
     if not name or not (root / name).exists():
         return
     size = len(read(root / name))
-    if size > STATUS_LIMIT:
-        report.warnings.append(f"{name}: {size:,} characters, over {STATUS_LIMIT:,}. Take out finished work and move details to other documents")
+    if size > PAGE_LIMIT:
+        report.warnings.append(f"{name}: {size:,} characters, over {PAGE_LIMIT:,}. Take out finished work and move details to other documents")
     if git(root, "status", "--porcelain", "--", name).stdout.strip():
         return
     updated, latest = (git(root, "log", "-1", "--format=%ct", "--", x).stdout.strip() for x in (name, "."))
@@ -389,7 +392,7 @@ def compare(root, base, config, decisions, report):
     if listing.returncode:
         report.errors.append(f"cannot read the base commit: {base}")
         return
-    before = {}
+    before, moved = {}, []
     for name in listing.stdout.split():
         path = Path(name)
         if path.suffix != ".md" or path.name in NOT_RECORDS:
@@ -412,6 +415,12 @@ def compare(root, base, config, decisions, report):
                 report.errors.append(f"{path.name}: a settled decision was turned back into a proposal")
             if old.get("status") == "accepted" and new.status == "rejected":
                 report.errors.append(f"{path.name}: an accepted decision cannot become rejected. Use deprecated and give the reason")
+            if old.get("status") == new.status == "accepted":
+                if new.meta.get("enforced-by") and not old.get("enforced-by"):
+                    report.warnings.append(f"{path.stem}: taken off the rules pages because {new.meta['enforced-by']} checks it. "
+                                           "Make sure the check covers every rule in it")
+                if old.get("area") != new.meta["area"]:
+                    moved.append(f"{path.stem} ({old.get('area')} > {new.meta['area']})")
             if DROPPED.sub("", body).strip() != DROPPED.sub("", new.body).strip():
                 report.warnings.append(f"{path.name}: the body of a settled decision changed. Make sure it is only a correction")
     new = [d for d in decisions.values() if d.status == "accepted" and before.get(d.id) != "accepted"]
@@ -428,18 +437,22 @@ def compare(root, base, config, decisions, report):
     for label, items in (("new in force", new), ("replaced", [d for d in gone if d.successors])):
         if items:
             report.notes.append(f"{label} since {base}: " + ", ".join(d.id for d in items))
+    if moved:
+        report.notes.append(f"moved to another area since {base}: " + ", ".join(moved))
 
 
 def render_area(config, decisions, area, up=""):
     text, out = TEXT[config.get("language") or "en"], []
-    for d in in_force(decisions, area):
+    rows = in_force(decisions, area)
+    for d in (x for x in rows if not x.meta.get("enforced-by")):
         out += [f"### {d.title}", "", f"{text['scope']}: {d.meta['scope']}", ""]
         out += [f"- {' '.join(x.split())}" for x in d.get("rule")]
         tail = f"{text['source']}: [{d.id}]({up}{d.id}.md)"
         if d.meta.get("review-when"):
             tail += f"<br>{text['review']}: {d.meta['review-when']}"
         out += ["", tail, ""]
-    return out
+    checked = [f"- [{d.title}]({up}{d.id}.md): `{d.meta['enforced-by']}`" for d in rows if d.meta.get("enforced-by")]
+    return out + ([f"{text['enforced']}:", "", *checked, ""] if checked else [])
 
 
 def in_force(decisions, area):
@@ -505,8 +518,10 @@ def check(root, base=None):
         if not path.exists() or read(path) != text:
             report.errors.append(f"{name} does not match the decision files. Run build")
         if len(text) > PAGE_LIMIT:
-            report.warnings.append(f"{name}: {len(text):,} characters, over {PAGE_LIMIT:,}. "
-                                   + ("Split an area, or list fewer under always-read" if config.get("always-read") else "Set always-read in config.yml to split it by area"))
+            advice = ("Set always-read in config.yml to split it by area" if not config.get("always-read") else
+                      "Keep only what every task needs under always-read" if name == "CURRENT.md" else
+                      "Split the area, or ask the owner which rules to merge or drop")
+            report.warnings.append(f"{name}: {len(text):,} characters, over {PAGE_LIMIT:,}. {advice}")
     report.errors += [f"areas/{x.name} no longer belongs to an area. Run build" for x in leftovers(root, pages)]
     waiting = [d.id for d in decisions.values() if d.status == "proposed"]
     if waiting:
