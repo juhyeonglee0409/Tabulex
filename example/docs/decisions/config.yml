@@ -5,5 +5,6 @@ areas:
   - Storage
   - Publishing
 guides:
+  - README.md
   - AGENTS.md
   - docs/publishing.md

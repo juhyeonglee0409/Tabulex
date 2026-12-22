@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.4
+
+Tabulex could say what is in force, but not why something was not used.
+
+**Added**
+
+- `## Ruled out` in a decision: what was tested or turned down, why not, and when that holds. Rows may be added after the decision is settled. The tool blocks a row that is not filled in.
+- `docs/evidence/<ID>/` for the raw output that a decision rests on. The tool blocks evidence that was changed or deleted, that Git ignores (many projects ignore `*.log`), or that no decision names.
+- Steps for answering "why didn't we use that?", and a line in `AGENTS.md` that sends agents there before they try a new approach.
+- [What Tabulex itself leaves out](RULES.md#left-out-on-purpose), and why.
+
+**Stricter**
+
+- A `rejected` decision needs a section `## Why it was rejected`, and the owner's words if the owner turned it down.
+
+**To update a copy**
+
+1. Replace `tabulex.py` and run `check`. Rejected decisions may need a reason, or a line "No quote on record".
+2. Copy the sections "Write down what was not used" and "Find out why something was not used" from the [template](template/docs/decisions/README.md) to your `docs/decisions/README.md`.
+3. Add the line that starts with "Before you try a new approach" from the [README](README.md#set-it-up) to `AGENTS.md`.
+
 ## 1.3
 
 An outside review found ways around the checker. Each one below was reproduced first.

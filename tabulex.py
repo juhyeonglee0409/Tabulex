@@ -24,9 +24,10 @@ from pathlib import Path
 
 import yaml
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 FOLDER = "docs/decisions"
 INACTIVE = "docs/decisions/inactive"  # proposals and decisions that lost their force
+EVIDENCE = "docs/evidence"  # raw output that a decision rests on, in one folder per decision
 ID = re.compile(r"DL_[A-Z0-9_]+?_(\d{8})_\d{3}[A-Z]?(?![A-Za-z0-9])")
 SHORT_ID = re.compile(r"(?<![A-Za-z0-9_])DL_\d+[A-Z]?(?![A-Za-z0-9_])")
 SUPERSEDED = re.compile(r"superseded by (DL_\w+(?:, DL_\w+)*)")
@@ -39,7 +40,8 @@ CONTEXT = "## Context and Problem Statement"
 CARRY_OVER = "(?:carry-over|항목별 처리)"
 QUOTE = re.compile(r"(?:owner['’]s words|확정 원문)[^\n:]*:\s*(\S.*?)(?=\n\s*\n|\Z)", re.I | re.S)
 NO_QUOTE = re.compile(r"no quote on record|원문 없음", re.I)
-DROPPED = re.compile(r"^## (?:Why it was dropped|폐기 이유)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
+DROPPED = re.compile(r"^## (?:Why it was (?:dropped|rejected)|(?:폐기|거절) 이유)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
+RULED_OUT = re.compile(r"^## (?:Ruled out|안 쓴 방법)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
 NOT_RECORDS = ("CURRENT.md", "README.md")
 SIGNPOSTS = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
 PAGE_LIMIT = 4_000  # characters in the status page and in each generated page
@@ -208,10 +210,15 @@ def field_errors(meta, body, stem, areas, owner):
     context = re.search(rf"^{re.escape(CONTEXT)}\n(.*?)(?=^## |\Z)", body, re.M | re.S)
     if not context or not context[1].strip():
         out.append(f"no reason under '{CONTEXT}'")
-    if meta["status"] == "accepted" and settled_by(meta, owner) and not quoted(body) and not NO_QUOTE.search(body):
+    if meta["status"] in ("accepted", "rejected") and settled_by(meta, owner) and not quoted(body) and not NO_QUOTE.search(body):
         out.append("no line with the owner's words. Add \"Owner's words: ...\" or \"No quote on record\"")
     if meta["status"] == "deprecated" and not dropped_because(body):
         out.append("dropped without a reason. Add '## Why it was dropped'")
+    if meta["status"] == "rejected" and not dropped_because(body):
+        out.append("rejected without a reason. Add '## Why it was rejected'")
+    for row in ruled_out(body):
+        if len(row) < 3 or not all(filled_in(x) for x in row[:3]):
+            out.append(f"ruled out without a reason: {row[0].strip()}. Say what it was, why not, and when that holds")
     if re.search(r"^##+ (Exceptions?|예외( ?(사항|조건))?)\s*$", body, re.M | re.I):
         out.append("exceptions belong in rule, not in the body")
     return out
@@ -273,11 +280,25 @@ def plain(text):
     return " ".join(text.replace("\\|", "|").split()).rstrip(".").casefold()
 
 
+def table_rows(section):
+    """The cells of each row in a Markdown table, without the heading rows."""
+    rows = [re.split(r"(?<!\\)\|", x.strip().strip("|")) for x in section.splitlines() if x.strip().startswith("|")]
+    return rows[2:] if len(rows) > 1 and not "".join(rows[1]).strip(" :-") else rows
+
+
+def ruled_out(body):
+    return [row for section in RULED_OUT.findall(body) for row in table_rows(section)]
+
+
+def without_later_notes(body):
+    """The body of a decision without the sections that may be added after it was settled."""
+    return RULED_OUT.sub("", DROPPED.sub("", body)).strip()
+
+
 def carried(new, old):
     """The old rules that have a filled-in row in the new decision's '## <old ID> carry-over' table."""
     section = re.search(rf"^## {re.escape(old.id)} {CARRY_OVER}\s*\n(.*?)(?=^## |\Z)", new.body, re.M | re.S)
-    rows = [re.split(r"(?<!\\)\|", x.strip()) for x in section[1].splitlines() if x.startswith("|")] if section else []
-    return {plain(x[1]) for x in rows if len(x) > 2 and filled_in(x[2])}
+    return {plain(x[0]) for x in table_rows(section[1] if section else "") if len(x) > 1 and filled_in(x[1])}
 
 
 def missing_paths(root, rules):
@@ -339,6 +360,24 @@ def check_links(root, decisions, archive, report):
         topics.setdefault(d.topic, []).append(d.id)
     for ids in (x for x in topics.values() if len(x) > 1):
         err(f"{' and '.join(ids)} are in force for the same topic. Let one replace the other, or give the new one a topic of its own")
+
+
+def check_evidence(root, decisions, report):
+    """Every folder in docs/evidence belongs to a decision that names it, and everything in it can be committed."""
+    err, known = report.errors.append, {x.stem for x in record_files(root)}
+    for key, d in decisions.items():
+        for path in sorted(set(re.findall(rf"{EVIDENCE}/DL_\w+/[^\s`)|]*", d.body))):
+            if not (root / path.rstrip(".,")).exists():
+                err(f"{key}: names evidence that is not there: {path}")
+    for path in sorted((root / EVIDENCE).glob("[!.]*")):
+        if path.is_file() and path.name != "README.md" or path.is_dir() and path.name not in known:
+            err(f"{EVIDENCE}/{path.name}: evidence belongs in a folder named after its decision")
+        elif path.name in decisions and f"{EVIDENCE}/{path.name}/" not in decisions[path.name].body:
+            err(f"{path.name}: say in the decision what {EVIDENCE}/{path.name}/ shows")
+    ignored = git(root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", EVIDENCE).stdout
+    for name in filter(None, ignored.split("\0")):
+        if not Path(name).name.startswith("."):
+            err(f"{name}: git ignores this file, so it would be lost. Rename it, for example to .txt")
 
 
 def check_cycle(name, decisions, report):
@@ -409,7 +448,7 @@ def check_other_files(root, config, guides, decisions, archive, report):
     found = git(root, "grep", "--no-index", "--exclude-standard", "-lIzE", "DL_[A-Z0-9_]+_[0-9]{8}_[0-9]{3}").stdout
     outdated = []
     for name in sorted(filter(None, found.split("\0"))):
-        if any(name == x or name.startswith(f"{x}/") for x in past):
+        if any(name == x or name.startswith(f"{x}/") for x in (*past, EVIDENCE)):
             continue
         text = (root / name).read_text(encoding="utf-8", errors="replace")
         for link in re.findall(r"\]\((?![a-z]+:)([^)#\s]*DL_\w+\.md)", text) if name.endswith(".md") else []:
@@ -487,8 +526,13 @@ def compare(root, base, config, decisions, report):
                     hidden.append(new)
                 if old.get("area") != new.meta["area"]:
                     moved.append(f"{path.stem} ({old.get('area')} > {new.meta['area']})")
-            if DROPPED.sub("", body).strip() != DROPPED.sub("", new.body).strip():
+            lost = [x for x in ruled_out(body) if x not in ruled_out(new.body)]
+            if lost or without_later_notes(body) != without_later_notes(new.body):
                 report.warnings.append(f"{path.name}: the body of a settled decision changed. Make sure it is only a correction")
+    raw = git(root, "diff", "-z", "--name-only", "--no-renames", "--relative", "--diff-filter=MDT", fork, "--", f"{EVIDENCE}/").stdout
+    for name in filter(None, raw.split("\0")):
+        report.errors.append(f"{name}: evidence was changed or deleted. Put it back, and add new results as a new file. "
+                             "If it held a secret or personal data, leave it out and tell the owner")
     new = [d for d in decisions.values() if d.status == "accepted" and before.get(d.id) != "accepted"]
     gone = [d for d in decisions.values() if d.status != "accepted" and before.get(d.id) == "accepted"]
     for d in hidden + [x for x in new if x.meta.get("enforced-by")]:
@@ -511,7 +555,8 @@ def compare(root, base, config, decisions, report):
     for d in gone:
         if d.status == "deprecated":
             report.warnings.append(f"{d.id}: dropped without a replacement. Make sure the owner decided this")
-    for label, items in (("new in force", new), ("replaced", [d for d in gone if d.successors])):
+    turned_down = [d for d in decisions.values() if d.status == "rejected" and before.get(d.id) != "rejected"]
+    for label, items in (("new in force", new), ("replaced", [d for d in gone if d.successors]), ("turned down", turned_down)):
         if items:
             report.notes.append(f"{label} since {base}: " + ", ".join(d.id for d in items))
     if moved:
@@ -589,6 +634,7 @@ def check(root, base=None):
     config, decisions = load(root, report)
     archive = archived_ids(root, config, report)
     check_links(root, decisions, archive, report)
+    check_evidence(root, decisions, report)
     check_guides(root, config, decisions, archive, report)
     check_status(root, config, report)
     if base:

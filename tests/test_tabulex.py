@@ -199,6 +199,110 @@ class Records(Case):
         self.assertEqual(self.current(), before)
 
 
+class RuledOut(Case):
+    """Why something was not used, and the raw output that shows it."""
+
+    TABLE = "\n## {}\n\n| What | Why not | When that holds |\n| --- | --- | --- |\n"
+    ROW = "| Embeddings | `git grep` found every file | Up to 40 files |\n"
+
+    def test_rejecting_needs_a_reason(self):
+        self.add(A, status="rejected")
+        self.blocked("rejected without a reason")
+        for heading in ("Why it was rejected", "거절 이유"):
+            self.add(A, status="rejected", body=f"\n## {heading}\n\nToo slow\n")
+            self.clean()
+        self.add(A, status="rejected", body="\n## Why it was rejected\n\nToo slow\n", quote="")
+        self.blocked("no line with the owner's words")
+        self.add(A, status="rejected", body="\n## Why it was rejected\n\nToo slow\n", quote="", by="Claude")
+        self.clean()
+
+    def test_every_row_is_filled_in(self):
+        for heading in ("Ruled out", "안 쓴 방법"):
+            table = self.TABLE.format(heading)
+            for row in ("| Embeddings | | |\n", "| Embeddings | Slow | ... |\n", "| Embeddings | Slow |\n"):
+                self.add(A, body=table + self.ROW + row)
+                self.blocked("ruled out without a reason: Embeddings")
+            self.add(A, body=table + self.ROW)
+            self.clean()
+
+    def test_rows_may_be_added_later_but_not_changed(self):
+        table = self.TABLE.format("Ruled out")
+        self.add(A)
+        self.add(B, scope="Other", body=table + self.ROW)
+        self.clean()
+        self.commit()
+        self.add(A, body=table + self.ROW)
+        self.add(B, scope="Other", body=table + self.ROW + "| Tags | Nobody kept them up | Small teams |\n")
+        self.assertEqual(self.clean(base="main").warnings, [])
+        self.add(B, scope="Other", body=table + self.ROW.replace("every", "no"))
+        self.warned(f"{B}.md: the body of a settled decision changed", base="main")
+        self.add(B, scope="Other")
+        self.warned(f"{B}.md: the body of a settled decision changed", base="main")
+
+    def test_a_rejected_proposal_is_reported(self):
+        self.commit()
+        self.add(A, status="rejected", body="\n## Why it was rejected\n\nToo slow\n")
+        self.assertIn(f"turned down since main: {A}", self.clean(base="main").notes)
+
+
+class Evidence(Case):
+    FILE = f"docs/evidence/{A}/run.txt"
+
+    def setUp(self):
+        super().setUp()
+        self.add(A, body=f"\nTimes: `{self.FILE}`.\n")
+        self.write(self.FILE, f"{OLD} 3.2 s\n")
+
+    def test_it_may_hold_old_ids(self):
+        self.assertEqual(self.clean().warnings, [])
+
+    def test_the_file_must_exist(self):
+        (self.root / self.FILE).unlink()
+        self.blocked(f"{A}: names evidence that is not there: {self.FILE}")
+
+    def test_it_belongs_to_a_decision_that_names_it(self):
+        self.write("docs/evidence/README.md", "")
+        self.write("docs/evidence/.DS_Store", "")
+        self.clean()
+        self.write("docs/evidence/loose.txt", "")
+        self.blocked("docs/evidence/loose.txt: evidence belongs in a folder named after its decision")
+        (self.root / "docs/evidence/loose.txt").unlink()
+        self.write(f"docs/evidence/{B}/run.txt", "")
+        self.blocked(f"docs/evidence/{B}: evidence belongs in a folder")
+        self.add(B, scope="Other")
+        self.blocked(f"{B}: say in the decision what docs/evidence/{B}/ shows")
+        self.add(B, scope="Other", body=f"\nSee `docs/evidence/{B}/`, and `{self.FILE}`\n")
+        self.clean()
+
+    def test_ignored_files_would_be_lost(self):
+        self.write(".gitignore", "*.log\n.DS_Store\n")
+        self.commit()
+        self.write(f"docs/evidence/{A}/.DS_Store", "")
+        self.clean()
+        self.write(f"docs/evidence/{A}/run.log", "")
+        self.blocked(f"docs/evidence/{A}/run.log: git ignores this file")
+
+    def test_it_stays_as_it_was(self):
+        self.commit()
+        self.write(f"docs/evidence/{A}/두 번째.txt", "2.9 s\n")
+        self.assertEqual(self.clean(base="main").warnings, [])
+        self.git("add", "-A")
+        self.git("commit", "-qm", "y")
+        self.write(f"docs/evidence/{A}/두 번째.txt", "1.0 s\n")
+        self.blocked(f"docs/evidence/{A}/두 번째.txt: evidence was changed or deleted", base="main")
+        self.git("checkout", "-q", "--", ".")
+        self.git("mv", self.FILE, f"docs/evidence/{A}/renamed.txt")
+        self.blocked(f"{self.FILE}: evidence was changed or deleted", base="main")
+
+    def test_it_survives_a_move(self):
+        self.commit()
+        self.add(B, extra=f"supersedes:\n  - {A}\n")
+        self.write(f"docs/decisions/{A}.md", record(A, status=f"superseded by {B}", body=f"\nTimes: `{self.FILE}`.\n"))
+        tool.build(self.root)
+        self.assertTrue((self.root / f"docs/decisions/inactive/{A}.md").exists())
+        self.assertEqual(self.clean(base="main", build=False).warnings, [])
+
+
 class Folders(Case):
     """Decisions that are not in force live in inactive/, so that a plain search shows it in the path."""
 
@@ -561,7 +665,7 @@ class History(Case):
         self.add(A, status="deprecated", body="\n## Why it was dropped\n\nReason\n")
         self.assertEqual(self.clean(base="main").warnings,
                          [f"{A}: dropped without a replacement. Make sure the owner decided this"])
-        self.add(A, status="rejected")
+        self.add(A, status="rejected", body="\n## Why it was rejected\n\nReason\n")
         self.blocked("cannot become rejected", base="main")
 
     def test_hidden_and_moved_rules_are_reported(self):

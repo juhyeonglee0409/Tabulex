@@ -1,4 +1,4 @@
-# Tabulex rules, version 1.3
+# Tabulex rules, version 1.4
 
 [한국어](RULES.ko.md)
 
@@ -27,9 +27,9 @@ Record something as a decision only if it keeps applying and the next agent woul
 | Guide | Steps, commands, folder descriptions | Your existing docs |
 | Work record | Files changed, tasks finished, a choice that applied once | Commit message |
 | Current state | Work in progress, blockers, next steps | `docs/STATUS.md` |
-| Evidence | Measurements, research | An analysis document that the decision points to |
+| Evidence | Test output, logs, measurements | `docs/evidence/<ID>/`, or an existing document that the decision points to |
 
-- Keep a rejected proposal as `rejected` only if it is likely to come up again.
+- Write down what was not used, too, if it was tested and dropped or the owner turned it down. See [Why something was not used](#why-something-was-not-used).
 - Do not record guesses or undecided ideas as decisions.
 - Leave out secrets, customer data and other people's personal data, also when you quote the owner.
 
@@ -46,13 +46,14 @@ docs/decisions/
   README.md                  how to record a decision here
   config.yml                 areas, guides, status page, archived log
   DL_TOPIC_YYYYMMDD_001.md   one decision in force
+docs/evidence/<ID>/          raw output that a decision rests on
 docs/archive/                old logs that no longer have force
 ```
 
 1. Read the signpost.
 2. Read `STATUS.md` and `CURRENT.md`, and any document the rules point to.
 3. Open a decision file to see the reason or to propose a change.
-4. Open `docs/archive/` only to find out why something was done in the past.
+4. Open `docs/evidence/` and `docs/archive/` only to find out why something was done, or not done, in the past.
 
 ### Make sure the pages are read
 
@@ -180,6 +181,8 @@ A topic is one question, such as `ALBUM_SCHEDULE`, not a field such as `PUBLISHI
 | Reason, in the body | Always | One to three sentences |
 | The owner's words, in the body | When the owner settled it | `Owner's words: "..."`. "No quote on record" only for a decision recorded later |
 | `## Why it was dropped` section | When the status is `deprecated` | The reason, and who decided it |
+| `## Why it was rejected` section | When the status is `rejected` | The reason, and when it holds |
+| `## Ruled out` section | When something else was tested or turned down | A table: what, why not, when that holds |
 | `proposed-by` | When someone else settled it | Who proposed it |
 | `review-when` | When the rule forbids or limits something | A condition or a date |
 | `enforced-by` | When a script or test checks every rule in it | Path of that file |
@@ -255,7 +258,50 @@ When you replace a decision that had more than one rule, add this table to the n
 
 ### What you may still edit
 
-You may update the status, `area`, `review-when`, `enforced-by`, `depends-on`, `pending-updates` and typos in the body, and add the reason when you drop a decision. Leave `rule`, `scope`, the dates, the decision-makers and the `supersedes` links as they were. Never delete a decision file.
+You may update the status, `area`, `review-when`, `enforced-by`, `depends-on`, `pending-updates` and typos in the body, add the reason when you drop a decision, and add rows under `## Ruled out`. Leave `rule`, `scope`, the dates, the decision-makers and the `supersedes` links as they were. Never delete a decision file.
+
+## Why something was not used
+
+Months later someone asks "why didn't we use that?", or an agent tries the same thing again. `CURRENT.md` cannot answer, because it holds only what to do. So the answer is written down where a search finds it, and stays out of the pages that are read every day.
+
+### What to write down
+
+Write it down if it was tested and dropped, or if the owner turned it down with a reason. Skip ideas that nobody tried.
+
+- **Something else was chosen instead:** add a row under `## Ruled out` in that decision.
+- **Nothing was chosen:** write a decision with the status `rejected`. `rule` says what was proposed, and `## Why it was rejected` says why not.
+
+```markdown
+## Ruled out
+
+| What | Why not | When that holds |
+| --- | --- | --- |
+| Compress videos until GitHub accepts them | The trip video was still 214 MB | For full-length videos. A one-minute clip was small enough |
+
+Output: `docs/evidence/DL_ORIGINALS_20260302_001/compress-and-push.txt`
+```
+
+"When that holds" keeps one failed test from turning into a ban. If the situation is different now, the option is open again.
+
+### Raw evidence
+
+Keep the output itself, not only your summary of it. A summary can be wrong, and nobody can check it later.
+
+- Keep only what a decision rests on or what is hard to produce again. If it is already in the repository, give its path instead of copying it.
+- Save it as it came out, in `docs/evidence/<ID>/`, and name the path in the decision. Do not shorten or tidy it. If a log is far too long, keep the part you rely on and say in the decision what you left out.
+- Never change it afterwards. Add a new result as a new file.
+- Read it before you save it. If it contains a secret, customer data or someone's personal data, leave it out and say where the original is. If one got in anyway, remove it, tell the owner and replace the key, because Git history still holds it. The check blocks the removal until it is on your main branch.
+
+### Finding the answer
+
+1. Search the decisions, the evidence and the old logs: `git grep -in "word" -- docs`. Try other words for the same thing, and the other language if the project uses two.
+2. Search the commit messages: `git log -i --grep="word"`. Some commits link to the conversation they came from.
+3. Quote what you find, name the file, and say whether its condition still holds.
+4. If there is nothing, say that there is no record. Do not guess a reason.
+
+Do the first step also before you try a new approach.
+
+Conversations themselves are not kept in the repository. Claude Code deletes the ones on your computer after 30 days unless you raise [`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference).
 
 ## Checks
 
@@ -265,16 +311,17 @@ The tool blocks only problems that have one right answer.
 | --- | --- | --- |
 | Missing fields or reason | A new decision that the owner did not settle, or recorded later without their words | Old rules left in a guide without an ID |
 | A new decision by the owner without their words, or with an unfilled `"..."` | A decision dropped without a replacement | Decisions in force that contradict each other |
-| A decision dropped without a reason | A dependency that is no longer in force | Readings that became stricter than the original |
+| A decision dropped, rejected or ruled out without a reason | A dependency that is no longer in force | Readings that became stricter than the original |
 | Unknown or reused IDs, missing files | A review date that has come | Whether a moved decision still means the same |
 | Guides that cite a short ID or a decision not in force | Updates still pending | Whether each restriction has a reason and exceptions |
 | A proposal that replaces an accepted decision | Changes to the body of a settled decision | Whether `STATUS.md` is true and lists all open work |
 | One-sided or circular links | Documents that cite decisions but are not listed as guides | Whether a quote is genuine |
 | A carry-over table without a row for every old rule | A status page or a rules page over 4,000 characters | Whether a check under `enforced-by` really covers the rule |
-| Settled decisions rewritten or deleted | A status page more than 7 days behind the latest commit | |
+| Settled decisions rewritten or deleted | A status page more than 7 days behind the latest commit | Whether the evidence shows what the decision says |
 | Generated pages out of date | Rules that are not on the pages because a tool checks them | |
 | Two decisions in force for one topic | A new decision with the same scope as another | |
 | A decision in the wrong folder, or a broken link to one | Any file that still cites a decision that lost its force | |
+| Evidence that was changed or deleted, that Git ignores, or that no decision names | | |
 
 - Compare with your main branch: `check --base main`. Only then can the tool see which rules were added, dropped, moved or rewritten. It lists them so that the owner can confirm them.
 - A warning goes away once the branch is merged. So a rule that the owner did not settle also says "Settled by" and the name on the rules page.
@@ -326,16 +373,27 @@ Write the change and its reason in [CHANGELOG.md](CHANGELOG.md), raise the versi
 | A folder for decisions that are not in force | A search shows an old rule as if it were current |
 | Pages that load at the start | An agent starts work without having read the rules |
 | A status page that holds only open work | Status documents grow until nobody keeps them up to date |
+| What was ruled out, when that holds, and the raw output | The same idea is tried again, or nobody can say why not |
+
+### Left out on purpose
+
+| What | Why not | When that holds |
+| --- | --- | --- |
+| Search by meaning | It needs an index that has to be kept up to date. An agent can try several words with `git grep` | While there are few enough files for a word search |
+| A separate database or server | Rules, code and records could no longer change in one commit | While the work happens in Git |
+| A hook that loads the pages at the start | The `@` lines in `CLAUDE.md` do the same without a script | In Claude Code. An agent without such lines may need a hook |
+| Saving every conversation | Secrets and personal data get in, and the useful part is hard to find | While the output that a decision rests on is saved |
 
 ## Limits
 
 - The tool does not understand sentences. An old rule without an ID, or a rule moved with a different meaning, has to be found by reading.
 - That mentioning the old way pulls an agent towards it comes from the authors' experience and other developers' reports, not from a study.
 - The tool cannot tell whether a decision really came from the owner. An agent can invent a quote. So the owner should look at every new rule before it is merged. If agents push with an account of their own, you can also make GitHub require your review for `docs/decisions/`.
+- The tool cannot tell that something was tried and never written down. If a search finds nothing, that does not prove nobody tried it.
 - The tool compares topics and scopes as text. It misses two decisions on the same question that use different words.
 - Splitting shortens what an agent reads at once. A project with many rules still has many rules.
 - The 4,000 characters and the 7 days are rough choices, not measured values.
-- The decision files have been tried on two real projects, and the status page on one. None of this has been used for a long time.
+- The decision files have been tried on two real projects, and the status page on one. Evidence folders are new in version 1.4 and have not been used in real work yet. None of this has been used for a long time.
 
 ## Sources
 

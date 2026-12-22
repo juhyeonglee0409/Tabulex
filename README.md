@@ -10,6 +10,7 @@ When several AI agents work on a project one after another, decisions go wrong i
 - A decision changes, but a guide still states the old rule.
 - An agent's suggestion ends up recorded as the owner's decision.
 - The status document grows until nobody keeps it up to date.
+- Nobody remembers why something was not used, so an agent tries it again.
 
 Tabulex gives agents two short pages to read:
 
@@ -77,6 +78,7 @@ You need Git, Python 3.9 or later and PyYAML.
    ```markdown
    Before you start, read `docs/STATUS.md` (open work) and `docs/decisions/CURRENT.md` (rules in force), unless you already see them.
    A rule in `docs/decisions/inactive/` has no force.
+   Before you try a new approach, or when asked why something was not used, search `docs/decisions/` and `docs/evidence/` for it.
    To add or change a rule, follow `docs/decisions/README.md`.
    When you finish or stop, update `docs/STATUS.md` in the same commit, and say which decisions you recorded, or that there were none.
    ```
@@ -91,6 +93,18 @@ You need Git, Python 3.9 or later and PyYAML.
 
 From the second commit on, run `check --base main` to also see which rules were added, dropped or rewritten. The template includes a GitHub Actions workflow that does this on every push. Already have a decision log? See [Moving from an old log](RULES.md#moving-from-an-old-log).
 
+## "Why didn't we use that?"
+
+`CURRENT.md` says only what to do. What was tested and dropped is written in the decision, with the situation in which that holds. The raw output it rests on is saved in `docs/evidence/`. Neither is read day to day, but a plain search leads to both:
+
+```text
+$ git grep -in "compress" -- docs
+docs/decisions/DL_ORIGINALS_20260302_001.md:31:| Compress videos until GitHub accepts them | The trip video was still 214 MB | For full-length ...
+docs/decisions/DL_ORIGINALS_20260302_001.md:33:Output: `docs/evidence/DL_ORIGINALS_20260302_001/compress-and-push.txt`
+```
+
+This keeps one failed test from turning into a ban, and lets anyone check the reason later. See [Why something was not used](RULES.md#why-something-was-not-used).
+
 ## What the checker does
 
 `check` never edits a file. It blocks problems with one right answer, for example:
@@ -101,7 +115,8 @@ From the second commit on, run `check --base main` to also see which rules were 
 - a proposal that replaces an accepted decision
 - a replaced decision whose rules are not all accounted for
 - an accepted decision that was rewritten or deleted
-- a decision that was dropped without a reason
+- a decision that was dropped or rejected without a reason
+- saved evidence that was changed or deleted
 - a `CURRENT.md` that is out of date
 
 It warns about things the owner should see, such as a new rule that an agent settled, a rule that was dropped, an old decision that is still cited somewhere, or a status page that fell behind. A rule that the owner did not settle also carries the name of whoever did on the rules page.
@@ -113,11 +128,11 @@ docs/decisions/inactive/DL_ALBUM_SCHEDULE_20260305_002.md:9:  - "Publish one alb
 docs/decisions/DL_ALBUM_SCHEDULE_20260410_003.md:9:  - "Publish one album every Sunday at 18:00."
 ```
 
-It does not understand sentences. It cannot tell that a guide states an old rule in its own words, that a quote is made up, or that a decision was never written down. Someone still has to read the related text when a decision changes, and the owner should look at new rules before they are merged. The [full list](RULES.md#checks) is in the rules.
+It does not understand sentences. It cannot tell that a guide states an old rule in its own words, that a quote is made up, or that a decision or a failed test was never written down. Someone still has to read the related text when a decision changes, and the owner should look at new rules before they are merged. The [full list](RULES.md#checks) is in the rules.
 
 ## Status
 
-Version 1.3 ([changes](CHANGELOG.md)). The decision files have been tried on two real projects, and the status page on one.
+Version 1.4 ([changes](CHANGELOG.md)). The decision files have been tried on two real projects, and the status page on one. Evidence folders are new and have not been used in real work yet.
 
 ## License
 

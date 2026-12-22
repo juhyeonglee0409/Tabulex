@@ -1,6 +1,6 @@
 # Recording decisions
 
-This repository follows [Tabulex](https://github.com/juhyeonglee0409/Tabulex) version 1.3. The rules in force are in [CURRENT.md](CURRENT.md), and open work is in [STATUS.md](../STATUS.md). Read those two day to day. If `CURRENT.md` links to pages for other areas, read the ones your task touches. Open a decision only for its reason or to propose a change. Files in `inactive/` are proposals and old decisions. They have no force.
+This repository follows [Tabulex](https://github.com/juhyeonglee0409/Tabulex) version 1.4. The rules in force are in [CURRENT.md](CURRENT.md), and open work is in [STATUS.md](../STATUS.md). Read those two day to day. If `CURRENT.md` links to pages for other areas, read the ones your task touches. Open a decision only for its reason or to propose a change. Files in `inactive/` are proposals and old decisions. They have no force.
 
 ## Add a decision
 
@@ -45,6 +45,31 @@ Never rewrite an accepted decision. In one commit:
 5. Run `build` and `check --base main`.
 
 To drop a decision without a replacement, set its status to `deprecated` and add a section `## Why it was dropped` with the reason and who decided it.
+
+## Write down what was not used
+
+Do this if something was tested and dropped, or the owner turned it down with a reason. Skip ideas that nobody tried.
+
+- If something else was chosen, add a row to this table in that decision. You may add rows later, too.
+- If nothing was chosen, write a decision with the status `rejected`. `rule` says what was proposed, and a section `## Why it was rejected` says why not and when that holds.
+
+```markdown
+## Ruled out
+
+| What | Why not | When that holds |
+| --- | --- | --- |
+```
+
+If the reason is a test result or a log, save the output as it came out in `docs/evidence/<ID>/` and name the path in the decision. Keep only what the decision rests on. If the file is already in the repository, give its path instead. Never change saved evidence; add a new file. Leave out anything with secrets, customer data or personal data.
+
+## Find out why something was not used
+
+1. Search the decisions, the evidence and the old logs: `git grep -in "word" -- docs`. Try other words for the same thing.
+2. Search the commit messages: `git log -i --grep="word"`.
+3. Quote what you find, name the file, and say whether its condition still holds.
+4. If there is nothing, say that there is no record. Do not guess.
+
+Do the first step also before you try a new approach.
 
 ## Optional fields
 

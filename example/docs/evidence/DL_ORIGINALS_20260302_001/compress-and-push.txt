@@ -1,0 +1,11 @@
+$ ffmpeg -loglevel error -i trip.mov -crf 32 trip.mp4
+$ ffmpeg -loglevel error -i clip.mov -crf 32 clip.mp4
+$ du -h trip.mov trip.mp4 clip.mov clip.mp4
+1.9G	trip.mov
+214M	trip.mp4
+168M	clip.mov
+21M	clip.mp4
+$ git push
+remote: error: File trip.mp4 is 213.60 MB; this exceeds GitHub's file size limit of 100.00 MB
+remote: error: GH001: Large files detected. You may want to try Git Large File Storage - https://git-lfs.github.com.
+ ! [remote rejected] main -> main (pre-receive hook declined)
