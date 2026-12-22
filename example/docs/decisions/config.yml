@@ -1,4 +1,6 @@
 language: en
+owner: Owner
+status: docs/STATUS.md
 areas:
   - Storage
   - Publishing

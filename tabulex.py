@@ -2,9 +2,9 @@
 # Copyright (c) 2026 juhyeonglee0409. MIT License: https://github.com/juhyeonglee0409/Tabulex/blob/main/LICENSE
 """Tabulex: check decision records and generate docs/decisions/CURRENT.md.
 
-  python3 tabulex.py build              regenerate CURRENT.md
-  python3 tabulex.py check              check format, links and CURRENT.md; never edits a file
-  python3 tabulex.py check --base REF   also check that decisions accepted at REF were not rewritten
+  python3 tabulex.py build               regenerate CURRENT.md
+  python3 tabulex.py check               check format, links and CURRENT.md; never edits a file
+  python3 tabulex.py check --base main   also compare with main: rules added, dropped or rewritten since
 
 Run it from the root of your repository, or pass --root. It needs Python 3.9+ and PyYAML.
 Exit code: 1 if something is blocked, 0 if there are only warnings.
@@ -17,13 +17,14 @@ import argparse
 import re
 import subprocess
 import sys
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
 import yaml
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 FOLDER = "docs/decisions"
 ID = re.compile(r"DL_[A-Z0-9_]+?_(\d{8})_\d{3}[A-Z]?(?![A-Za-z0-9])")
 SHORT_ID = re.compile(r"(?<![A-Za-z0-9_])DL_\d+[A-Z]?(?![A-Za-z0-9_])")
@@ -35,8 +36,13 @@ OPTIONAL = ("recorded", "proposed-by", "review-when") + LISTS[1:]
 FROZEN = ("date", "decision-makers", "scope", "rule", "supersedes", "migrated-from")
 CONTEXT = "## Context and Problem Statement"
 CARRY_OVER = "(?:carry-over|항목별 처리)"
+QUOTE = re.compile(r"(?:owner['’]s words|확정 원문)[^\n:]*:\s*\S", re.I)
 NO_QUOTE = re.compile(r"no quote on record|원문 없음", re.I)
+DROPPED = re.compile(r"^## (?:Why it was dropped|폐기 이유)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
 NOT_RECORDS = ("CURRENT.md", "README.md")
+PAGE_LIMIT = 10_000  # characters in one generated page
+STATUS_LIMIT = 4_000  # characters in the status page
+STALE_DAYS = 7
 
 TEXT = {
     "en": {
@@ -44,14 +50,18 @@ TEXT = {
         "intro": ("This file is generated. Do not edit it. See [README.md](README.md) for how to change a rule.",
                   "The rules here, and the documents they point to, are in force now. "
                   "Open a decision file only to see the reason or to propose a change."),
-        "scope": "Applies to", "source": "Source", "review": "Review when",
+        "area-intro": "In force together with the rules in [CURRENT.md](../CURRENT.md).",
+        "others": ("Other areas", "Before you start, read the page of every area your task touches."),
+        "scope": "Applies to", "source": "Source", "review": "Review when", "owner": "Owner",
     },
     "ko": {
         "title": "현재 규칙",
         "intro": ("자동 생성 파일이다. 직접 고치지 않는다. 고치는 방법은 [README.md](README.md)에 있다.",
                   "여기 있는 규칙과 여기서 가리키는 문서가 지금 유효하다. "
                   "이유가 필요하거나 규칙을 바꾸자고 할 때만 결정 파일을 연다."),
-        "scope": "적용 범위", "source": "근거", "review": "다시 볼 때",
+        "area-intro": "[CURRENT.md](../CURRENT.md)의 규칙과 함께 유효하다.",
+        "others": ("다른 분야", "작업과 관련된 분야의 파일을 모두 읽고 시작한다."),
+        "scope": "적용 범위", "source": "근거", "review": "다시 볼 때", "owner": "사용자",
     },
 }
 
@@ -112,16 +122,26 @@ def load_config(root):
         config = yaml.load(read(path), Loader) or {}
     except yaml.YAMLError as error:
         raise SystemExit(f"tabulex: cannot read {path}: {error}")
-    known = {"language": str, "archive": str, "areas": list, "guides": list, "history-sections": dict}
+    known = {"language": str, "owner": str, "status": str, "archive": str, "areas": list, "always-read": list,
+             "guides": list, "history-sections": dict}
     problems = [f"unknown setting: {x}" for x in config if x not in known]
     problems += [f"{k} must be a {t.__name__}" for k, t in known.items() if config.get(k) and not isinstance(config[k], t)]
     if not config.get("areas"):
         problems.append("areas is required")
     if (config.get("language") or "en") not in TEXT:
         problems.append(f"language must be one of: {', '.join(TEXT)}")
+    if not problems:
+        problems += [f"always-read names an unknown area: {x}" for x in config.get("always-read") or [] if x not in config["areas"]]
+        if len({area_file(x).lower() for x in config["areas"]}) < len(config["areas"]):
+            problems.append("two areas have the same name")
     if problems:
         raise SystemExit(f"tabulex: {path}: " + "; ".join(problems))
+    config["owner"] = config.get("owner") or TEXT[config.get("language") or "en"]["owner"]
     return config
+
+
+def area_file(area):
+    return "areas/" + re.sub(r"\W+", "-", unicodedata.normalize("NFC", area)).strip("-") + ".md"
 
 
 def parse(text):
@@ -141,7 +161,7 @@ def is_date(value):
         return False
 
 
-def field_errors(meta, body, stem, areas):
+def field_errors(meta, body, stem, areas, owner):
     out = [f"missing field: {x}" for x in REQUIRED if not meta.get(x)]
     out += [f"unknown field: {x}" for x in meta if x not in REQUIRED + OPTIONAL]
     for name, value in meta.items():
@@ -176,9 +196,22 @@ def field_errors(meta, body, stem, areas):
     context = re.search(rf"^{re.escape(CONTEXT)}\n(.*?)(?=^## |\Z)", body, re.M | re.S)
     if not context or not context[1].strip():
         out.append(f"no reason under '{CONTEXT}'")
+    if meta["status"] == "accepted" and settled_by(meta, owner) and not QUOTE.search(body) and not NO_QUOTE.search(body):
+        out.append("no line with the owner's words. Add \"Owner's words: ...\" or \"No quote on record\"")
+    if meta["status"] == "deprecated" and not dropped_because(body):
+        out.append("dropped without a reason. Add '## Why it was dropped'")
     if re.search(r"^##+ (Exceptions?|예외( ?(사항|조건))?)\s*$", body, re.M | re.I):
         out.append("exceptions belong in rule, not in the body")
     return out
+
+
+def settled_by(meta, owner):
+    return owner.lower() in meta["decision-makers"].lower()
+
+
+def dropped_because(body):
+    found = DROPPED.search(body)
+    return found[1].strip() if found else ""
 
 
 def load(root, report):
@@ -188,7 +221,7 @@ def load(root, report):
             continue
         try:
             meta, body = parse(read(path))
-            problems = field_errors(meta, body, path.stem, config["areas"])
+            problems = field_errors(meta, body, path.stem, config["areas"], config["owner"])
         except (ValueError, yaml.YAMLError) as error:
             problems = [str(error)]
         if problems:
@@ -298,11 +331,13 @@ def rule_lines(text, history):
 
 
 def check_guides(root, config, decisions, archive, report):
-    guides, history = config.get("guides") or [], config.get("history-sections") or {}
+    guides, history = list(config.get("guides") or []), config.get("history-sections") or {}
+    if config.get("status") and config["status"] not in guides:
+        guides.append(config["status"])
     for name in guides:
         path = root / name
         if not path.exists():
-            report.errors.append(f"config.yml: guide not found: {name}")
+            report.errors.append(f"config.yml: file not found: {name}")
             continue
         text = read(path)
         for title in history.get(name, []):
@@ -315,6 +350,8 @@ def check_guides(root, config, decisions, archive, report):
                     report.errors.append(f"{where}: cites an archived decision: {ref}")
                 elif ref not in decisions:
                     report.errors.append(f"{where}: cites an unknown decision: {ref}")
+                elif decisions[ref].status == "proposed" and name == config.get("status"):
+                    continue  # the status page may list what is waiting for the owner
                 elif decisions[ref].status != "accepted":
                     report.errors.append(f"{where}: cites a decision that is not in force: {ref} ({decisions[ref].status})")
             for ref in SHORT_ID.findall(line):
@@ -329,20 +366,39 @@ def git(root, *args):
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8")
 
 
-def check_frozen(root, base, decisions, report):
-    """Check that decisions already settled at base were not rewritten or deleted."""
-    listing = git(root, "ls-tree", "--name-only", base, f"{FOLDER}/")
+def check_status(root, config, report):
+    """Warn when the status page has grown long or was left behind while work went on."""
+    name = config.get("status")
+    if not name or not (root / name).exists():
+        return
+    size = len(read(root / name))
+    if size > STATUS_LIMIT:
+        report.warnings.append(f"{name}: {size:,} characters, over {STATUS_LIMIT:,}. Take out finished work and move details to other documents")
+    if git(root, "status", "--porcelain", "--", name).stdout.strip():
+        return
+    updated, latest = (git(root, "log", "-1", "--format=%ct", "--", x).stdout.strip() for x in (name, "."))
+    days = (int(latest) - int(updated)) // 86400 if updated and latest else 0
+    if days > STALE_DAYS:
+        report.warnings.append(f"{name}: not updated for {days} days while other work was committed. Check that it is still true")
+
+
+def compare(root, base, config, decisions, report):
+    """Compare with the decisions at base: which are new, replaced, dropped, rewritten or deleted."""
+    fork = git(root, "merge-base", base, "HEAD").stdout.strip() or base
+    listing = git(root, "ls-tree", "--name-only", fork, f"{FOLDER}/")
     if listing.returncode:
         report.errors.append(f"cannot read the base commit: {base}")
         return
+    before = {}
     for name in listing.stdout.split():
         path = Path(name)
         if path.suffix != ".md" or path.name in NOT_RECORDS:
             continue
         try:
-            old, body = parse(git(root, "show", f"{base}:./{name}").stdout)
+            old, body = parse(git(root, "show", f"{fork}:./{name}").stdout)
         except (ValueError, yaml.YAMLError):
             continue
+        before[path.stem] = old.get("status")
         if old.get("status") == "proposed":
             continue
         if not (root / name).exists():
@@ -354,34 +410,81 @@ def check_frozen(root, base, decisions, report):
                 report.errors.append(f"{path.name}: a settled decision was rewritten ({', '.join(changed)}). Supersede it instead")
             if new.status == "proposed":
                 report.errors.append(f"{path.name}: a settled decision was turned back into a proposal")
-            if body.strip() != new.body.strip():
+            if old.get("status") == "accepted" and new.status == "rejected":
+                report.errors.append(f"{path.name}: an accepted decision cannot become rejected. Use deprecated and give the reason")
+            if DROPPED.sub("", body).strip() != DROPPED.sub("", new.body).strip():
                 report.warnings.append(f"{path.name}: the body of a settled decision changed. Make sure it is only a correction")
+    new = [d for d in decisions.values() if d.status == "accepted" and before.get(d.id) != "accepted"]
+    gone = [d for d in decisions.values() if d.status != "accepted" and before.get(d.id) == "accepted"]
+    for d in new:
+        if not settled_by(d.meta, config["owner"]):
+            report.warnings.append(f"{d.id}: newly in force, settled by {d.meta['decision-makers']} and not by the owner. "
+                                   "Tell the owner, and make sure it was within the scope given")
+        elif NO_QUOTE.search(d.body) and "migrated-from" not in d.meta:
+            report.warnings.append(f"{d.id}: newly in force without the owner's own words. Ask the owner to confirm it")
+    for d in gone:
+        if d.status == "deprecated":
+            report.warnings.append(f"{d.id}: dropped without a replacement. Make sure the owner decided this")
+    for label, items in (("new in force", new), ("replaced", [d for d in gone if d.successors])):
+        if items:
+            report.notes.append(f"{label} since {base}: " + ", ".join(d.id for d in items))
+
+
+def render_area(config, decisions, area, up=""):
+    text, out = TEXT[config.get("language") or "en"], []
+    for d in in_force(decisions, area):
+        out += [f"### {d.title}", "", f"{text['scope']}: {d.meta['scope']}", ""]
+        out += [f"- {' '.join(x.split())}" for x in d.get("rule")]
+        tail = f"{text['source']}: [{d.id}]({up}{d.id}.md)"
+        if d.meta.get("review-when"):
+            tail += f"<br>{text['review']}: {d.meta['review-when']}"
+        out += ["", tail, ""]
+    return out
+
+
+def in_force(decisions, area):
+    rows = [d for d in decisions.values() if d.meta["area"] == area and d.status == "accepted"]
+    return sorted(rows, key=lambda x: (x.id.rsplit("_", 1)[1], x.id))
 
 
 def render(config, decisions):
+    """Return the generated pages as {path in docs/decisions: text}."""
     text = TEXT[config.get("language") or "en"]
-    out = [f"# {text['title']}", "", *(f"> {x}" for x in text["intro"]), ""]
-    for area in config["areas"]:
-        rows = [d for d in decisions.values() if d.meta["area"] == area and d.status == "accepted"]
-        if not rows:
-            continue
-        out += [f"## {area}", ""]
-        for d in sorted(rows, key=lambda x: (x.id.rsplit("_", 1)[1], x.id)):
-            out += [f"### {d.title}", "", f"{text['scope']}: {d.meta['scope']}", ""]
-            out += [f"- {' '.join(x.split())}" for x in d.get("rule")]
-            tail = f"{text['source']}: [{d.id}]({d.id}.md)"
-            if d.meta.get("review-when"):
-                tail += f"<br>{text['review']}: {d.meta['review-when']}"
-            out += ["", tail, ""]
-    return "\n".join(out).rstrip() + "\n"
+    used = [x for x in config["areas"] if in_force(decisions, x)]
+    first = config.get("always-read") or config["areas"]
+    main = [f"# {text['title']}", "", *(f"> {x}" for x in text["intro"]), ""]
+    for area in (x for x in used if x in first):
+        main += [f"## {area}", "", *render_area(config, decisions, area)]
+    pages, others = {}, [x for x in used if x not in first]
+    if others:
+        main += [f"## {text['others'][0]}", "", text["others"][1], ""]
+    for area in others:
+        main.append(f"- [{area}]({area_file(area)}): " + " · ".join(d.title for d in in_force(decisions, area)))
+        pages[area_file(area)] = [f"# {area}", "", f"> {text['intro'][0].replace('README.md)', '../README.md)')}",
+                                  f"> {text['area-intro']}", "", *render_area(config, decisions, area, "../")]
+    return {name: "\n".join(lines).rstrip() + "\n" for name, lines in {"CURRENT.md": main, **pages}.items()}
+
+
+def leftovers(root, pages):
+    """Generated area pages that no longer belong to an area."""
+    generated = tuple(TEXT[x]["intro"][0].split(".")[0] for x in TEXT)
+    for path in sorted((root / FOLDER / "areas").glob("*.md")):
+        if unicodedata.normalize("NFC", f"areas/{path.name}") not in pages and any(x in read(path) for x in generated):
+            yield path
 
 
 def build(root):
     report = Report()
     config, decisions = load(root, report)
     if not report.errors:
-        (root / FOLDER / "CURRENT.md").write_text(render(config, decisions), encoding="utf-8")
-        report.notes.append(f"CURRENT.md written from {len(decisions)} decisions")
+        pages = render(config, decisions)
+        for path in leftovers(root, pages):
+            path.unlink()
+        for name, text in pages.items():
+            path = root / FOLDER / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        report.notes.append(f"{', '.join(pages)} written from {len(decisions)} decisions")
     return report
 
 
@@ -391,11 +494,20 @@ def check(root, base=None):
     archive = archived_ids(root, config, report)
     check_links(root, decisions, archive, report)
     check_guides(root, config, decisions, archive, report)
+    check_status(root, config, report)
     if base:
-        check_frozen(root, base, decisions, report)
-    current = root / FOLDER / "CURRENT.md"
-    if not current.exists() or read(current) != render(config, decisions):
-        report.errors.append("CURRENT.md does not match the decision files. Run build")
+        compare(root, base, config, decisions, report)
+    else:
+        report.notes.append("not compared with an earlier commit. Add --base main to see rules added, dropped or rewritten")
+    pages = render(config, decisions)
+    for name, text in pages.items():
+        path = root / FOLDER / name
+        if not path.exists() or read(path) != text:
+            report.errors.append(f"{name} does not match the decision files. Run build")
+        if len(text) > PAGE_LIMIT:
+            report.warnings.append(f"{name}: {len(text):,} characters, over {PAGE_LIMIT:,}. "
+                                   + ("Split an area, or list fewer under always-read" if config.get("always-read") else "Set always-read in config.yml to split it by area"))
+    report.errors += [f"areas/{x.name} no longer belongs to an area. Run build" for x in leftovers(root, pages)]
     waiting = [d.id for d in decisions.values() if d.status == "proposed"]
     if waiting:
         report.notes.append("waiting for a decision: " + ", ".join(waiting))
@@ -408,7 +520,7 @@ def check(root, base=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("build", "check"))
-    parser.add_argument("--base", help="commit to compare with")
+    parser.add_argument("--base", help="branch or commit to compare with, such as main")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="repository root (default: current folder)")
     parser.add_argument("--version", action="version", version=f"tabulex {VERSION}")
     args = parser.parse_args()

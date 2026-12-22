@@ -1,6 +1,7 @@
 """python3 -m unittest discover -s tests"""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -18,11 +19,14 @@ OLD = "DL_OLD_20250101_001"
 CONFIG = "archive: docs/archive/LOG.md\nareas:\n  - Work\nguides:\n  - guide.md\nhistory-sections:\n  guide.md:\n    - \"9.\"\n"
 
 
-def record(key, status="accepted", rules=("Rule",), extra="", body=""):
+QUOTE = 'Owner\'s words: "Do it."\n'
+
+
+def record(key, status="accepted", rules=("Rule",), extra="", body="", by="Owner", quote=QUOTE):
     day = re.sub(r"(\d{4})(\d\d)(\d\d)", r"\1-\2-\3", key.split("_")[2])
     lines = "".join(f"  - {json.dumps(x, ensure_ascii=False)}\n" for x in rules)
-    return (f"---\nid: {key}\nstatus: {status}\ndate: {day}\ndecision-makers: Owner\narea: Work\n"
-            f"scope: All\nrule:\n{lines}{extra}---\n\n# Title of {key}\n\n## Context and Problem Statement\n\nReason\n{body}")
+    return (f"---\nid: {key}\nstatus: {status}\ndate: {day}\ndecision-makers: {by}\narea: Work\n"
+            f"scope: All\nrule:\n{lines}{extra}---\n\n# Title of {key}\n\n## Context and Problem Statement\n\nReason\n\n{quote}{body}")
 
 
 class Case(unittest.TestCase):
@@ -48,7 +52,8 @@ class Case(unittest.TestCase):
     def check(self, base=None, build=True):
         if build:
             config, found = tool.load(self.root, tool.Report())
-            self.write("docs/decisions/CURRENT.md", tool.render(config, found))
+            for name, text in tool.render(config, found).items():
+                self.write(f"docs/decisions/{name}", text)
         return tool.check(self.root, base)
 
     def blocked(self, words, **kwargs):
@@ -60,14 +65,19 @@ class Case(unittest.TestCase):
         self.assertEqual(report.errors, [])
         return report
 
-    def git(self, *args):
-        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@example.com",
-                        "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+    def warned(self, words, **kwargs):
+        warnings = self.clean(**kwargs).warnings
+        self.assertTrue(any(words in x for x in warnings), f"{words!r} not in {warnings}")
 
-    def commit(self):
-        self.git("init", "-q")
+    def git(self, *args, day="2026-01-01"):
+        when = {"GIT_AUTHOR_DATE": f"{day}T00:00:00Z", "GIT_COMMITTER_DATE": f"{day}T00:00:00Z"}
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                        "-c", "commit.gpgsign=false", *args], check=True, capture_output=True, env={**os.environ, **when})
+
+    def commit(self, day="2026-01-01"):
+        self.git("init", "-q", "-b", "main")
         self.git("add", "-A")
-        self.git("commit", "-qm", "x")
+        self.git("commit", "-qm", "x", day=day)
 
 
 class Records(Case):
@@ -93,7 +103,9 @@ class Records(Case):
             "date must be YYYY-MM-DD": good.replace("2026-01-01", "2026-13-01"),
             "area is not in config.yml": good.replace("area: Work", "area: Other"),
             "rule must be a non-empty list": good.replace('rule:\n  - "Rule"\n', "rule: Rule\n"),
-            "no reason under": good.replace("\nReason\n", "\n"),
+            "no reason under": good.replace("\nReason\n", "\n").replace(QUOTE, ""),
+            "no line with the owner's words": good.replace(QUOTE, ""),
+            "dropped without a reason": good.replace("accepted", "deprecated"),
             "no title": good.replace("# Title of", "Title of"),
             "exceptions belong in rule": good + "\n### Exceptions\n\nCustomer data\n",
             "no front matter": "# Title\n",
@@ -106,6 +118,24 @@ class Records(Case):
     def test_a_title_may_mention_exceptions(self):
         self.write(f"docs/decisions/{A}.md", record(A).replace("# Title of", "# Exception handling in"))
         self.clean()
+
+    def test_owner_words(self):
+        for quote in (QUOTE, "No quote on record\n", "확정 원문: \"그렇게 해\"\n", "원문 없음\n", "Owner’s words (two messages): \"Yes\"\n"):
+            with self.subTest(quote):
+                self.add(A, quote=quote)
+                self.clean()
+        self.add(A, quote="", status="proposed")
+        self.clean()
+        self.add(A, quote="", by="Claude")
+        self.clean()
+
+    def test_dropping_needs_a_reason(self):
+        for heading in ("Why it was dropped", "폐기 이유"):
+            with self.subTest(heading):
+                self.add(A, status="deprecated", body=f"\n## {heading}\n\n## Other\n\nText\n")
+                self.blocked("dropped without a reason")
+                self.add(A, status="deprecated", body=f"\n## {heading}\n\nThe owner closed the shop\n")
+                self.clean()
 
     def test_migrated(self):
         self.add(A, extra=f"migrated-from:\n  - {OLD}\n")
@@ -154,7 +184,8 @@ class Settings(Case):
 
     def test_bad_settings_stop_with_a_message(self):
         for text, words in (("guides:\n  - a.md\n", "areas is required"), ("areas: Work\n", "areas must be a list"),
-                            ("language: xx\nareas:\n  - Work\n", "language must be"), ("area:\n  - Work\n", "unknown setting: area")):
+                            ("areas:\n  - Work\nalways-read:\n  - Play\n", "unknown area: Play"),
+                            ("areas:\n  - A B\n  - a-b\n", "same name"), ("language: xx\nareas:\n  - Work\n", "language must be"), ("area:\n  - Work\n", "unknown setting: area")):
             with self.subTest(words):
                 self.write("docs/decisions/config.yml", text)
                 with self.assertRaisesRegex(SystemExit, words):
@@ -162,6 +193,106 @@ class Settings(Case):
         (self.root / "docs/decisions/config.yml").unlink()
         with self.assertRaisesRegex(SystemExit, "not found"):
             tool.check(self.root)
+
+
+class Areas(Case):
+    def split(self, *first):
+        lines = "".join(f"  - {x}\n" for x in first)
+        self.write("docs/decisions/config.yml", "areas:\n  - Work\n  - 소재와 주장\n  - Empty\n" + (f"always-read:\n{lines}" if first else ""))
+
+    def setUp(self):
+        super().setUp()
+        self.add(A, rules=("First rule",))
+        self.write(f"docs/decisions/{B}.md", record(B, rules=("Second rule",)).replace("area: Work", "area: 소재와 주장"))
+
+    def test_one_page_by_default(self):
+        self.split()
+        self.clean()
+        self.assertIn("Second rule", self.current())
+        self.assertFalse((self.root / "docs/decisions/areas").exists())
+
+    def test_split(self):
+        self.split("Work")
+        self.assertEqual(tool.build(self.root).errors, [])
+        self.assertEqual(self.check(build=False).errors, [])
+        self.assertIn("First rule", self.current())
+        self.assertNotIn("Second rule", self.current())
+        self.assertIn(f"- [소재와 주장](areas/소재와-주장.md): Title of {B}\n", self.current())
+        self.assertNotIn("Empty", self.current())
+        page = (self.root / "docs/decisions/areas/소재와-주장.md").read_text(encoding="utf-8")
+        for words in ("Second rule", f"(../{B}.md)", "(../CURRENT.md)", "(../README.md)"):
+            self.assertIn(words, page)
+
+    def test_every_rule_is_on_exactly_one_page(self):
+        for first in ((), ("Work",), ("소재와 주장",), ("Work", "소재와 주장")):
+            self.split(*first)
+            text = "".join(tool.render(*tool.load(self.root, tool.Report())).values())
+            self.assertEqual((text.count("First rule"), text.count("Second rule")), (1, 1), first)
+
+    def test_pages_are_kept_in_step(self):
+        self.split("Work")
+        tool.build(self.root)
+        page = self.root / "docs/decisions/areas/소재와-주장.md"
+        page.write_text(page.read_text(encoding="utf-8") + "edited\n", encoding="utf-8")
+        self.blocked("does not match", build=False)
+        page.unlink()
+        self.blocked("does not match", build=False)
+
+    def test_old_pages_are_removed_but_not_your_own_files(self):
+        self.split("Work")
+        tool.build(self.root)
+        self.write("docs/decisions/areas/notes.md", "# My notes\n")
+        self.split()
+        self.blocked("no longer belongs to an area")
+        tool.build(self.root)
+        self.clean(build=False)
+        self.assertEqual([x.name for x in (self.root / "docs/decisions/areas").iterdir()], ["notes.md"])
+
+    def test_long_page(self):
+        self.split()
+        self.add(A, rules=("x" * tool.PAGE_LIMIT,))
+        self.warned("Set always-read")
+        self.split("Work")
+        self.warned("Split an area")
+
+
+class Status(Case):
+    def setUp(self):
+        super().setUp()
+        self.write("docs/decisions/config.yml", CONFIG + "status: MASTER_CONTEXT.md\n")
+        self.write("MASTER_CONTEXT.md", "# Status\n\n## Now\n\n- Work\n")
+        self.add(A)
+
+    def test_missing_page(self):
+        self.assertEqual(self.clean().warnings, [])
+        (self.root / "MASTER_CONTEXT.md").unlink()
+        self.blocked("file not found: MASTER_CONTEXT.md")
+
+    def test_it_may_cite_proposals_but_not_old_rules(self):
+        self.add(B, status="proposed")
+        self.write("MASTER_CONTEXT.md", f"- Owner: {B}\n- {A}\n")
+        self.assertEqual(self.clean().warnings, [])
+        self.add(A, status="deprecated", body="\n## Why it was dropped\n\nReason\n")
+        self.blocked("MASTER_CONTEXT.md:2: cites a decision that is not in force")
+
+    def test_long_page(self):
+        self.write("MASTER_CONTEXT.md", "가" * tool.STATUS_LIMIT)
+        self.assertEqual(self.clean().warnings, [])
+        self.write("MASTER_CONTEXT.md", "가" * (tool.STATUS_LIMIT + 1))
+        self.warned("Take out finished work")
+
+    def test_left_behind(self):
+        self.commit(day="2026-01-01")
+        self.write("work.txt", "1")
+        self.commit(day="2026-01-08")
+        self.assertEqual(self.clean().warnings, [])
+        self.write("work.txt", "2")
+        self.commit(day="2026-01-09")
+        self.warned("not updated for 8 days")
+        self.write("MASTER_CONTEXT.md", "# Status\n\n## Now\n\n- Something else\n")
+        self.assertEqual(self.clean().warnings, [])
+        self.commit(day="2026-01-09")
+        self.assertEqual(self.clean().warnings, [])
 
 
 class Links(Case):
@@ -213,7 +344,7 @@ class Links(Case):
         self.blocked("forms a cycle")
 
     def test_warnings(self):
-        self.add(A, status="deprecated")
+        self.add(A, status="deprecated", body="\n## Why it was dropped\n\nReason\n")
         self.add(B, extra=f"depends-on:\n  - {A}\npending-updates:\n  - other repository\nreview-when: 2026-01-01\n")
         text = "\n".join(self.clean().warnings)
         for words in ("not in force", "still to update", "review date reached"):
@@ -267,6 +398,61 @@ class History(Case):
         self.add(B, extra=f"supersedes:\n  - {A}\n")
         self.clean(base="HEAD")
 
+    def test_new_rules_are_reported(self):
+        self.add(A)
+        self.clean()
+        self.commit()
+        self.assertEqual(self.clean(base="main").warnings, [])
+        self.add(B, by="Claude", quote="")
+        self.warned(f"{B}: newly in force, settled by Claude and not by the owner", base="main")
+        self.add(B, quote="No quote on record\n")
+        self.warned("without the owner's own words", base="main")
+        self.add(B, quote="No quote on record\n", extra=f"recorded: 2026-02-01\nmigrated-from:\n  - {OLD}\n")
+        self.assertEqual(self.clean(base="main").warnings, [])
+        self.add(B)
+        report = self.clean(base="main")
+        self.assertEqual(report.warnings, [])
+        self.assertIn(f"new in force since main: {B}", report.notes)
+        self.add(B, status="proposed", by="Claude", quote="")
+        self.assertEqual(self.clean(base="main").warnings, [])
+
+    def test_accepting_a_proposal_counts_as_new(self):
+        self.add(A, status="proposed", by="Claude", quote="")
+        self.clean()
+        self.commit()
+        self.add(A, by="Claude", quote="")
+        self.warned("not by the owner", base="main")
+
+    def test_dropped_rules_are_reported(self):
+        self.add(A)
+        self.clean()
+        self.commit()
+        self.add(A, status="deprecated")
+        self.blocked("dropped without a reason", base="main")
+        self.add(A, status="deprecated", body="\n## Why it was dropped\n\nReason\n")
+        self.assertEqual(self.clean(base="main").warnings,
+                         [f"{A}: dropped without a replacement. Make sure the owner decided this"])
+        self.add(A, status="rejected")
+        self.blocked("cannot become rejected", base="main")
+
+    def test_branch_is_compared_with_where_it_started(self):
+        self.add(A)
+        self.clean()
+        self.commit()
+        self.git("checkout", "-qb", "topic")
+        self.git("checkout", "-q", "main")
+        self.add(B)
+        self.clean()
+        self.commit()
+        self.git("checkout", "-q", "topic")
+        self.clean(base="main")
+        self.add(A, rules=("Rewritten",))
+        self.blocked("rewritten (rule)", base="main")
+
+    def test_plain_check_says_what_it_did_not_do(self):
+        self.add(A)
+        self.assertIn("not compared", " ".join(self.clean().notes))
+
     def test_unknown_base(self):
         self.commit()
         self.blocked("cannot read the base commit", base="nope")
@@ -277,11 +463,14 @@ class ThisRepository(unittest.TestCase):
         return subprocess.run([sys.executable, str(ROOT / "tabulex.py"), *args], capture_output=True, text=True, encoding="utf-8")
 
     def test_example_is_clean_and_check_writes_nothing(self):
-        before = {p: p.read_bytes() for p in (ROOT / "example").rglob("*") if p.is_file()}
-        result = self.run_tool("check", "--root", str(ROOT / "example"))
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("0 blocked, 0 warnings", result.stdout)
-        self.assertEqual(before, {p: p.read_bytes() for p in (ROOT / "example").rglob("*") if p.is_file()})
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "example"
+            shutil.copytree(ROOT / "example", root)
+            before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+            result = self.run_tool("check", "--root", str(root))
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("0 blocked, 0 warnings", result.stdout)
+            self.assertEqual(before, {p: p.read_bytes() for p in root.rglob("*") if p.is_file()})
 
     def test_template_works_as_the_readme_says(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -296,13 +485,18 @@ class ThisRepository(unittest.TestCase):
                 result = self.run_tool(command, "--root", temp)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn(f"waiting for a decision: {key}", result.stdout)
+            self.assertIn("0 warnings", result.stdout)
 
     def test_samples_in_the_documents_are_valid(self):
         for name in ("RULES.md", "RULES.ko.md", "README.md"):
             with self.subTest(name):
                 text = (ROOT / name).read_text(encoding="utf-8")
                 meta, body = tool.parse(re.search(r"```markdown\n(---\n.*?)```", text, re.S)[1])
-                self.assertEqual(tool.field_errors(meta, body, meta["id"], [meta["area"]]), [])
+                self.assertEqual(tool.field_errors(meta, body, meta["id"], [meta["area"]], meta["decision-makers"]), [])
+
+    def test_status_page_sample_is_the_example(self):
+        sample = re.search(r"```markdown\n(# Status\n.*?)```", (ROOT / "RULES.md").read_text(encoding="utf-8"), re.S)[1]
+        self.assertEqual(sample, (ROOT / "example/docs/STATUS.md").read_text(encoding="utf-8"))
 
     def test_both_languages_have_the_same_shape(self):
         shape = [re.findall(r"^(#+|\d+\.|\||-|```)(?= |\w|$)", (ROOT / x).read_text(encoding="utf-8"), re.M)

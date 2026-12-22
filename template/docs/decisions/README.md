@@ -1,13 +1,14 @@
 # Recording decisions
 
-This repository follows [Tabulex](https://github.com/juhyeonglee0409/Tabulex) version 1. The rules in force are in [CURRENT.md](CURRENT.md). Read that file day to day, and open a decision only for its reason or to propose a change.
+This repository follows [Tabulex](https://github.com/juhyeonglee0409/Tabulex) version 1.1. The rules in force are in [CURRENT.md](CURRENT.md), and open work is in [STATUS.md](../STATUS.md). Read those two day to day. If `CURRENT.md` links to pages for other areas, read the ones your task touches. Open a decision only for its reason or to propose a change.
 
 ## Add a decision
 
 1. Look for the topic in `CURRENT.md`. If it is there, change that decision as described below.
 2. Create `docs/decisions/<ID>.md`. The ID is `DL_TOPIC_YYYYMMDD_NUMBER`: the day of the decision, and one more than the last number.
 3. Use `accepted` if the owner has settled it, otherwise `proposed`. A proposal has no force.
-4. Run `python3 scripts/tabulex.py build`, then `check`.
+4. Run `python3 scripts/tabulex.py build`, then `check --base main`.
+5. Tell the owner about every rule the check lists as new, replaced or dropped.
 
 ```markdown
 ---
@@ -41,7 +42,9 @@ Never rewrite an accepted decision. In one commit:
 2. Set the old status to `superseded by <new ID>`.
 3. If the old decision had more than one rule, add a `## <old ID> carry-over` table to the new one that says what happened to each rule.
 4. Search the guides for the topic and fix every related sentence, also those without an ID.
-5. Run `build` and `check`.
+5. Run `build` and `check --base main`.
+
+To drop a decision without a replacement, set its status to `deprecated` and add a section `## Why it was dropped` with the reason and who decided it.
 
 ## Optional fields
 

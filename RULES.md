@@ -1,15 +1,15 @@
-# Tabulex rules, version 1
+# Tabulex rules, version 1.1
 
 [한국어](RULES.ko.md)
 
-These rules say how to record a decision, change it, and pass it on to the next AI agent. The goal: an agent that has never seen the project reads one file and knows which rules are in force now.
+These rules say how to record a decision, change it, and pass it on to the next AI agent. The goal: an agent that has never seen the project reads two short pages and knows which rules are in force and what is going on.
 
 The **owner** is the person who has the final say on the project.
 
 ## The short version
 
 1. **One decision, one file.** Files live in `docs/decisions/`.
-2. **Day to day, read only `CURRENT.md`.** It is generated and holds only the rules in force. Never edit it by hand.
+2. **Day to day, read two pages.** `CURRENT.md` holds the rules in force. It is generated, so never edit it by hand. `STATUS.md` holds the work that is still open.
 3. **`rule` says only what to do now.** Exceptions and prohibitions go there too. The old way and the reasons go in the body.
 4. **The owner settles policy.** An agent's idea is `proposed` and has no force until it is accepted.
 5. **Never rewrite an accepted decision.** If the content changes, replace the whole decision with a new one.
@@ -26,7 +26,7 @@ Record something as a decision only if it keeps applying and the next agent woul
 | Decision | Standing rules, a choice between options, permissions and approvals | `docs/decisions/` |
 | Guide | Steps, commands, folder descriptions | Your existing docs |
 | Work record | Files changed, tasks finished, a choice that applied once | Commit message |
-| Current state | Work in progress, blockers, next steps | Your status document |
+| Current state | Work in progress, blockers, next steps | `docs/STATUS.md` |
 | Evidence | Measurements, research | An analysis document that the decision points to |
 
 - Keep a rejected proposal as `rejected` only if it is likely to come up again.
@@ -36,17 +36,19 @@ Record something as a decision only if it keeps applying and the next agent woul
 ## Files and reading order
 
 ```text
-AGENTS.md or CLAUDE.md       signpost: says to read CURRENT.md first
+AGENTS.md or CLAUDE.md       signpost: says to read STATUS.md and CURRENT.md first
+docs/STATUS.md               open work, written by hand
 docs/decisions/
   CURRENT.md                 rules in force, generated
+  areas/                     rules by area, generated once CURRENT.md is split
   README.md                  how to record a decision here
-  config.yml                 areas, guides, archived log
+  config.yml                 areas, guides, status page, archived log
   DL_TOPIC_YYYYMMDD_001.md   one decision
 docs/archive/                old logs that no longer have force
 ```
 
 1. Read the signpost.
-2. Read `CURRENT.md`, and any document its rules point to.
+2. Read `STATUS.md` and `CURRENT.md`, and any document the rules point to.
 3. Open a decision file to see the reason or to propose a change.
 4. Open `docs/archive/` only to find out why something was done in the past.
 
@@ -55,9 +57,57 @@ docs/archive/                old logs that no longer have force
 | Situation | What to do |
 | --- | --- |
 | A guide and `CURRENT.md` differ | Follow `CURRENT.md` and fix the guide |
+| `STATUS.md` and the actual files or commits differ | Go by what is there and fix `STATUS.md` |
 | The owner's new instruction and `CURRENT.md` differ | Follow the instruction. Ask if it is unclear whether it applies once or changes the rule |
 | Two decisions in force contradict each other | Do not pick one. Ask the owner |
 | A rule and the actual files or behaviour differ | Report what you found. Do not quietly change the rule to match |
+
+### When `CURRENT.md` gets long
+
+Rules add up. The tool warns when a generated page passes 10,000 characters. Then list the areas that every task needs under `always-read` in `config.yml`. `CURRENT.md` keeps those in full and links to one page for each other area, with the titles of its decisions.
+
+- Read `CURRENT.md` and the page of every area your task touches. If you are not sure, read the page.
+- Keep rules that nobody may miss, such as approvals, privacy and safety, in an area that is always read.
+
+## The status page
+
+`CURRENT.md` says what to follow. `docs/STATUS.md` says what is going on. You can use another file, such as an existing `MASTER_CONTEXT.md`: set its path under `status` in `config.yml`.
+
+```markdown
+# Status
+
+A website where a photo club publishes its albums.
+
+## Now
+
+- Building the May album page (`docs/publishing.md`, step 2)
+
+## Waiting
+
+- Owner: allow comments or not (`DL_COMMENTS_20260412_004`)
+
+## Next
+
+1. Move last year's originals to the external drive
+
+## See also
+
+- Rules in force: `docs/decisions/CURRENT.md`
+```
+
+- **List only what is open, one line each.** An item goes in when it starts and comes out when it is finished, no matter how old it is. The page then grows with the amount of open work and not with the age of the project.
+- **If you are not sure that something is finished, leave it in.**
+- **Point to rules and details. Do not copy them.** A copy goes out of date.
+- **Update the page when you finish or stop,** in the same commit as the work.
+- **When it passes one page, take things out.** Remove finished items and move details to other documents. Do not squeeze the sentences.
+
+When an item is finished, move what is worth keeping:
+
+| What is left | Where it goes |
+| --- | --- |
+| A rule to follow from now on | A decision |
+| Something you learned | The document on that topic |
+| Nothing else | The commit message |
 
 ## Decision file format
 
@@ -102,7 +152,8 @@ The ID is `DL_TOPIC_DATE_NUMBER`, where the date is the day of the decision and 
 | `area`, `scope` | Always | Topic area, and what the rule applies to |
 | `rule` | Always | What to do now, including exceptions. Several lines are fine |
 | Reason, in the body | Always | One to three sentences |
-| The owner's words, in the body | When the owner settled it | A quote, or "no quote on record" |
+| The owner's words, in the body | When the owner settled it | `Owner's words: "..."`, or "No quote on record" |
+| `## Why it was dropped` section | When the status is `deprecated` | The reason, and who decided it |
 | `proposed-by` | When someone else settled it | Who proposed it |
 | `review-when` | When the rule forbids or limits something | A condition or a date |
 | `supersedes` | When it replaces a decision | IDs of the old decisions |
@@ -120,7 +171,7 @@ A decision is major if it is hard to undo, affects another repository, or involv
 | `proposed` | Suggested, waiting for the owner | No |
 | `accepted` | Settled | Yes |
 | `rejected` | Turned down | No |
-| `deprecated` | Dropped without a replacement. Say why in the body | No |
+| `deprecated` | Dropped without a replacement | No |
 | `superseded by <new ID>` | Replaced | No |
 
 ## Writing a rule
@@ -147,8 +198,9 @@ A reader should be able to act on `rule` alone. `CURRENT.md` shows `rule`, not t
 2. Write the new file. Use `accepted` if the owner has already settled it, otherwise `proposed`.
 3. For a change, list the old ID under `supersedes`. Once the new decision is accepted, set the old status to `superseded by <new ID>`.
 4. Search the guides for the topic and fix every related sentence, including those that cite no ID.
-5. Run `build`, then `check`.
-6. Commit everything together. List what you cannot update yet, such as another repository, under `pending-updates`.
+5. Update `STATUS.md` if the change finishes or opens something.
+6. Run `build`, then `check --base main`.
+7. Commit everything together. List what you cannot update yet, such as another repository, under `pending-updates`.
 
 | Situation | What to do |
 | --- | --- |
@@ -156,7 +208,7 @@ A reader should be able to act on `rule` alone. `CURRENT.md` shows `rule`, not t
 | Part of it changes | Supersede the whole decision and restate the rules that stay |
 | Several decisions become one | List all old IDs under `supersedes` |
 | One decision becomes several | List all new IDs in the old status |
-| It is dropped without a replacement | Set `deprecated` and give the reason |
+| It is dropped without a replacement | Set `deprecated` and add `## Why it was dropped` |
 | A decision it depends on changes | Check whether this one still holds |
 | The owner is not ready to decide | Leave it `proposed` with `review-when`. The old decision stays in force |
 
@@ -175,7 +227,7 @@ When you replace a decision that had more than one rule, add this table to the n
 
 ### What you may still edit
 
-You may update the status, `review-when`, `depends-on`, `pending-updates` and typos in the body. Leave `rule`, `scope`, the dates, the decision-makers and the `supersedes` links as they were. Never delete a decision file.
+You may update the status, `review-when`, `depends-on`, `pending-updates` and typos in the body, and add the reason when you drop a decision. Leave `rule`, `scope`, the dates, the decision-makers and the `supersedes` links as they were. Never delete a decision file.
 
 ## Checks
 
@@ -183,15 +235,18 @@ The tool blocks only problems that have one right answer.
 
 | The tool blocks | The tool warns about | A reader must check |
 | --- | --- | --- |
-| Missing fields or reason | A dependency that is no longer in force | Old rules left in a guide without an ID |
-| Unknown or reused IDs, missing files | A review date that has come | Decisions in force that contradict each other |
-| Guides that cite a short ID or a decision not in force | Updates still pending | Readings that became stricter than the original |
-| A proposal that replaces an accepted decision | Changes to the body of a settled decision | Whether a moved decision still means the same |
-| One-sided or circular links | Documents that cite decisions but are not listed as guides | Whether each restriction has a reason and exceptions |
-| A missing or short carry-over table | | |
-| Settled decisions rewritten or deleted | | |
-| `CURRENT.md` out of date | | |
+| Missing fields or reason | A new decision that the owner did not settle, or without the owner's words | Old rules left in a guide without an ID |
+| A decision by the owner with neither a quote nor "No quote on record" | A decision dropped without a replacement | Decisions in force that contradict each other |
+| A decision dropped without a reason | A dependency that is no longer in force | Readings that became stricter than the original |
+| Unknown or reused IDs, missing files | A review date that has come | Whether a moved decision still means the same |
+| Guides that cite a short ID or a decision not in force | Updates still pending | Whether each restriction has a reason and exceptions |
+| A proposal that replaces an accepted decision | Changes to the body of a settled decision | Whether `STATUS.md` is true and lists all open work |
+| One-sided or circular links | Documents that cite decisions but are not listed as guides | Whether a quote is genuine |
+| A missing or short carry-over table | A status page over 4,000 characters, or a rules page over 10,000 | |
+| Settled decisions rewritten or deleted | A status page more than 7 days behind the latest commit | |
+| Generated pages out of date | | |
 
+- Compare with your main branch: `check --base main`. Only then can the tool see which rules were added, dropped or rewritten. It lists them so that the owner can confirm them.
 - Run the checker before you commit, and again in CI. Make it a separate job so that other failing tests cannot hide it.
 - Read the related sentences whenever a decision changes. Compare all guides with `CURRENT.md` when the owner asks.
 - Add a new check only for a problem that has really happened.
@@ -202,12 +257,12 @@ The tool blocks only problems that have one right answer.
 | --- | --- |
 | Settle, drop, tighten or loosen a policy | The owner |
 | Choose how to implement work within a given scope | The agent doing the work, named under `decision-makers` |
-| Write the decision, update the guides, run the checker | The agent doing the work |
+| Write the decision, update the guides and `STATUS.md`, run the checker | The agent doing the work |
 | Independent review | Another agent, when the owner asks |
 
 - Approval of a task is not approval of a policy. "Go ahead" approves that task.
 - When the owner changes a rule in conversation, record it as part of the same work.
-- Tell the owner briefly about new rules, conditions the agent added, and questions that need an answer.
+- Tell the owner briefly about new and dropped rules, conditions the agent added, and questions that need an answer.
 
 ## Moving from an old log
 
@@ -224,7 +279,7 @@ Archive the old log and carry over only what is still in force. Work on a separa
 
 ## Changing these rules
 
-Record the change as a decision, raise the version, and note the version in each repository that uses a copy. A copy can wait until the next time you work in that repository.
+Write the change and its reason in [CHANGELOG.md](CHANGELOG.md), raise the version, and note the version in each repository that uses a copy. A copy can wait until the next time you work in that repository.
 
 ## How this differs from standard ADRs
 
@@ -235,12 +290,15 @@ Record the change as a decision, raise the version, and note the version in each
 | Reason, exceptions and review condition for restrictions | A restriction grows stricter once its reason is forgotten |
 | Replacing whole decisions, with a carry-over table | Decisions that are half in force pile up |
 | Checking citations in guides | A decision changes but a guide keeps the old rule |
+| A status page that holds only open work | Status documents grow until nobody keeps them up to date |
 
 ## Limits
 
 - The tool does not understand sentences. An old rule without an ID, or a rule moved with a different meaning, has to be found by reading.
 - That mentioning the old way pulls an agent towards it comes from the authors' experience and other developers' reports, not from a study.
-- Version 1 has been tried on one real project. It has not been reviewed independently or used for a long time.
+- The tool cannot tell whether a decision really came from the owner. It can only point out new decisions so that someone checks.
+- The character limits and the 7 days are rough choices, not measured values.
+- The decision files have been tried on one real project. The status page is new in version 1.1 and has not been tried yet. None of this has been used for a long time.
 
 ## Sources
 

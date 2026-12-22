@@ -3,10 +3,21 @@
 # Labels in CURRENT.md: en or ko
 language: en
 
+# How decision-makers names the person with the final say
+owner: Owner
+
+# The page that lists open work. Its path can be anything, such as MASTER_CONTEXT.md
+status: docs/STATUS.md
+
 # Topic areas, in the order they appear in CURRENT.md
 areas:
   - Workflow
   - Product
+
+# Optional, once CURRENT.md gets long: areas that every task needs.
+# The other areas move to pages of their own in docs/decisions/areas/
+# always-read:
+#   - Workflow
 
 # Documents that contain rules. The checker looks for outdated citations in them.
 guides:
