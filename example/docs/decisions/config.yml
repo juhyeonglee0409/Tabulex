@@ -1,0 +1,7 @@
+language: en
+areas:
+  - Storage
+  - Publishing
+guides:
+  - AGENTS.md
+  - docs/publishing.md

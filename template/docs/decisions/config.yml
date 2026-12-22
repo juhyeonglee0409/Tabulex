@@ -1,0 +1,21 @@
+# Settings for tabulex.py
+
+# Labels in CURRENT.md: en or ko
+language: en
+
+# Topic areas, in the order they appear in CURRENT.md
+areas:
+  - Workflow
+  - Product
+
+# Documents that contain rules. The checker looks for outdated citations in them.
+guides:
+  - README.md
+
+# Optional: an old log that is no longer in force. Its entries start with "## DL_..."
+# archive: docs/archive/DECISION_LOG.md
+
+# Optional: sections of a guide that record the past and may cite old decisions
+# history-sections:
+#   docs/guide.md:
+#     - "History"

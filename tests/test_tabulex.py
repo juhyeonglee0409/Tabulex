@@ -1,0 +1,320 @@
+"""python3 -m unittest discover -s tests"""
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import tabulex as tool  # noqa: E402
+
+A, B, C = "DL_A_20260101_001", "DL_B_20260102_002", "DL_C_20260103_003"
+OLD = "DL_OLD_20250101_001"
+CONFIG = "archive: docs/archive/LOG.md\nareas:\n  - Work\nguides:\n  - guide.md\nhistory-sections:\n  guide.md:\n    - \"9.\"\n"
+
+
+def record(key, status="accepted", rules=("Rule",), extra="", body=""):
+    day = re.sub(r"(\d{4})(\d\d)(\d\d)", r"\1-\2-\3", key.split("_")[2])
+    lines = "".join(f"  - {json.dumps(x, ensure_ascii=False)}\n" for x in rules)
+    return (f"---\nid: {key}\nstatus: {status}\ndate: {day}\ndecision-makers: Owner\narea: Work\n"
+            f"scope: All\nrule:\n{lines}{extra}---\n\n# Title of {key}\n\n## Context and Problem Statement\n\nReason\n{body}")
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.write("docs/decisions/config.yml", CONFIG)
+        self.write("docs/archive/LOG.md", f"# Old log\n\n## {OLD}\n")
+        self.write("guide.md", "# Guide\n\n## 9. History\n")
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def add(self, key, **kwargs):
+        self.write(f"docs/decisions/{key}.md", record(key, **kwargs))
+
+    def current(self):
+        return (self.root / "docs/decisions/CURRENT.md").read_text(encoding="utf-8")
+
+    def check(self, base=None, build=True):
+        if build:
+            config, found = tool.load(self.root, tool.Report())
+            self.write("docs/decisions/CURRENT.md", tool.render(config, found))
+        return tool.check(self.root, base)
+
+    def blocked(self, words, **kwargs):
+        errors = self.check(**kwargs).errors
+        self.assertTrue(any(words in x for x in errors), f"{words!r} not in {errors}")
+
+    def clean(self, **kwargs):
+        report = self.check(**kwargs)
+        self.assertEqual(report.errors, [])
+        return report
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                        "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+
+    def commit(self):
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "x")
+
+
+class Records(Case):
+    def test_valid(self):
+        self.add(A)
+        self.assertEqual(self.clean().warnings, [])
+
+    def test_time_stays_text(self):
+        self.write(f"docs/decisions/{A}.md", record(A).replace('  - "Rule"', "  - 18:00"))
+        self.clean()
+        self.assertIn("- 18:00\n", self.current())
+
+    def test_bad_records(self):
+        good = record(A)
+        cases = {
+            "missing field: scope": good.replace("scope: All\n", ""),
+            "unknown field: superseeds": good.replace("scope:", "superseeds: x\nscope:"),
+            "duplicate field: scope": good.replace("scope: All", "scope: All\nscope: Some"),
+            "file name and id differ": good.replace(f"id: {A}", "id: DL_X_20260101_001"),
+            "id must look like": good.replace(f"id: {A}", "id: DL_001"),
+            "not the decision date": good.replace("date: 2026-01-01", "date: 2026-01-02"),
+            "unknown status": good.replace("accepted", "active"),
+            "date must be YYYY-MM-DD": good.replace("2026-01-01", "2026-13-01"),
+            "area is not in config.yml": good.replace("area: Work", "area: Other"),
+            "rule must be a non-empty list": good.replace('rule:\n  - "Rule"\n', "rule: Rule\n"),
+            "no reason under": good.replace("\nReason\n", "\n"),
+            "no title": good.replace("# Title of", "Title of"),
+            "exceptions belong in rule": good + "\n### Exceptions\n\nCustomer data\n",
+            "no front matter": "# Title\n",
+        }
+        for words, text in cases.items():
+            with self.subTest(words):
+                self.write(f"docs/decisions/{A}.md", text)
+                self.blocked(words)
+
+    def test_a_title_may_mention_exceptions(self):
+        self.write(f"docs/decisions/{A}.md", record(A).replace("# Title of", "# Exception handling in"))
+        self.clean()
+
+    def test_migrated(self):
+        self.add(A, extra=f"migrated-from:\n  - {OLD}\n")
+        self.blocked("needs recorded")
+        self.add(A, extra=f"recorded: 2026-02-01\nmigrated-from:\n  - {OLD}\n")
+        self.clean()
+        self.add(A, extra=f"recorded: 2026-02-01\nmigrated-from:\n  - {B}\n")
+        self.blocked("not in the archive")
+        self.add(A, extra="recorded: 2025-01-01\n")
+        self.blocked("recorded is earlier than date")
+
+    def test_paths_in_rules(self):
+        self.add(A, rules=("Read `docs/none.md`",))
+        self.blocked("missing file: docs/none.md")
+        self.add(A, rules=("Read `docs/archive/LOG.md`, `../other/x.md`, `https://example.com/a.html` and `src/<name>.py`",))
+        self.clean()
+
+    def test_current_is_generated(self):
+        self.add(A)
+        self.clean()
+        self.add(B)
+        self.blocked("CURRENT.md does not match", build=False)
+        self.assertEqual(tool.build(self.root).errors, [])
+        self.clean(build=False)
+
+    def test_build_keeps_the_last_good_page(self):
+        self.add(A)
+        tool.build(self.root)
+        before = self.current()
+        self.write(f"docs/decisions/{B}.md", "broken")
+        self.assertTrue(tool.build(self.root).errors)
+        self.assertEqual(self.current(), before)
+
+
+class Settings(Case):
+    def test_only_areas_are_required(self):
+        self.write("docs/decisions/config.yml", "areas:\n  - Work\n")
+        self.add(A)
+        self.clean()
+
+    def test_korean_labels(self):
+        self.write("docs/decisions/config.yml", "language: ko\nareas:\n  - Work\n")
+        self.add(A)
+        self.clean()
+        self.assertIn("적용 범위: All", self.current())
+
+    def test_bad_settings_stop_with_a_message(self):
+        for text, words in (("guides:\n  - a.md\n", "areas is required"), ("areas: Work\n", "areas must be a list"),
+                            ("language: xx\nareas:\n  - Work\n", "language must be"), ("area:\n  - Work\n", "unknown setting: area")):
+            with self.subTest(words):
+                self.write("docs/decisions/config.yml", text)
+                with self.assertRaisesRegex(SystemExit, words):
+                    tool.check(self.root)
+        (self.root / "docs/decisions/config.yml").unlink()
+        with self.assertRaisesRegex(SystemExit, "not found"):
+            tool.check(self.root)
+
+
+class Links(Case):
+    def test_a_proposal_has_no_effect(self):
+        self.add(A, rules=("Old rule",))
+        self.add(B, status="proposed", rules=("New rule",), extra=f"supersedes:\n  - {A}\n")
+        self.clean()
+        self.assertIn("Old rule", self.current())
+        self.assertNotIn("New rule", self.current())
+        self.add(A, status=f"superseded by {B}")
+        self.blocked("stays in force until it is")
+
+    def test_supersession_needs_both_sides(self):
+        self.add(A)
+        self.add(B, extra=f"supersedes:\n  - {A}\n")
+        self.blocked("must be 'superseded by")
+        self.add(A, status=f"superseded by {B}")
+        self.clean()
+        self.add(B)
+        self.blocked("does not list this decision")
+
+    def test_split_and_chain(self):
+        self.add(A, status=f"superseded by {B}, {C}")
+        self.add(B, extra=f"supersedes:\n  - {A}\n")
+        self.add(C, extra=f"supersedes:\n  - {A}\n")
+        self.clean()
+        self.add(A, status=f"superseded by {B}")
+        self.add(B, status=f"superseded by {C}", extra=f"supersedes:\n  - {A}\n")
+        self.add(C, extra=f"supersedes:\n  - {B}\n")
+        self.clean()
+
+    def test_every_old_rule_is_accounted_for(self):
+        self.add(A, status=f"superseded by {B}", rules=("One", "Two"))
+        link = f"supersedes:\n  - {A}\n"
+        for heading in ("carry-over", "항목별 처리"):
+            with self.subTest(heading):
+                table = f"\n## {A} {heading}\n\n| Old rule | Result |\n| --- | --- |\n| One | Kept |\n"
+                self.add(B, extra=link)
+                self.blocked("carry-over")
+                self.add(B, extra=link, body=table)
+                self.blocked("carry-over")
+                self.add(B, extra=link, body=table + "| Two | Dropped, because |\n")
+                self.clean()
+
+    def test_unknown_and_circular(self):
+        self.add(A, extra=f"depends-on:\n  - {B}\n")
+        self.blocked("unknown decision")
+        self.add(B, extra=f"depends-on:\n  - {A}\n")
+        self.blocked("forms a cycle")
+
+    def test_warnings(self):
+        self.add(A, status="deprecated")
+        self.add(B, extra=f"depends-on:\n  - {A}\npending-updates:\n  - other repository\nreview-when: 2026-01-01\n")
+        text = "\n".join(self.clean().warnings)
+        for words in ("not in force", "still to update", "review date reached"):
+            self.assertIn(words, text)
+
+
+class Guides(Case):
+    def test_citations(self):
+        self.add(A)
+        self.add(B, status="proposed")
+        for line, words in ((OLD, "archived"), ("DL_001", "use the full id"), (C, "unknown"), (f"{B}를 따른다", "not in force")):
+            with self.subTest(line):
+                self.write("guide.md", f"# Guide\n\nSee {line}\n\n## 9. History\n")
+                self.blocked(f"guide.md:3: {words}" if words == "use the full id" else words)
+        self.write("guide.md", f"# Guide\n\n{A}\n\n## 9. History\n\n{OLD}, DL_001\n\n## 10. Rules\n")
+        self.clean()
+
+    def test_a_comment_in_a_code_block_does_not_end_a_history_section(self):
+        self.add(A)
+        self.write("guide.md", f"# Guide\n\n## 9. History\n\n```bash\n# run it\n```\n\n{OLD}\n")
+        self.clean()
+
+    def test_unlisted_guide(self):
+        self.add(A)
+        self.write("docs/new.md", f"Follow {A}\n")
+        self.assertIn("not listed under guides", self.clean().warnings[0])
+
+
+class History(Case):
+    def test_settled_decisions_are_frozen(self):
+        self.add(A, rules=("18:30",))
+        self.add(B, status="proposed")
+        self.clean()
+        self.commit()
+        self.add(B, rules=("Another idea",))
+        self.clean(base="HEAD")
+        self.add(A, rules=("18:00",))
+        self.blocked("rewritten (rule)", base="HEAD")
+        self.add(A, status="proposed", rules=("18:30",))
+        self.blocked("turned back into a proposal", base="HEAD")
+        self.add(A, rules=("18:30",), body="More\n")
+        self.assertIn("only a correction", self.clean(base="HEAD").warnings[0])
+        (self.root / f"docs/decisions/{A}.md").unlink()
+        self.blocked("was deleted", base="HEAD")
+
+    def test_superseding_is_allowed(self):
+        self.add(A)
+        self.clean()
+        self.commit()
+        self.add(A, status=f"superseded by {B}")
+        self.add(B, extra=f"supersedes:\n  - {A}\n")
+        self.clean(base="HEAD")
+
+    def test_unknown_base(self):
+        self.commit()
+        self.blocked("cannot read the base commit", base="nope")
+
+
+class ThisRepository(unittest.TestCase):
+    def run_tool(self, *args):
+        return subprocess.run([sys.executable, str(ROOT / "tabulex.py"), *args], capture_output=True, text=True, encoding="utf-8")
+
+    def test_example_is_clean_and_check_writes_nothing(self):
+        before = {p: p.read_bytes() for p in (ROOT / "example").rglob("*") if p.is_file()}
+        result = self.run_tool("check", "--root", str(ROOT / "example"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("0 blocked, 0 warnings", result.stdout)
+        self.assertEqual(before, {p: p.read_bytes() for p in (ROOT / "example").rglob("*") if p.is_file()})
+
+    def test_template_works_as_the_readme_says(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            shutil.copytree(ROOT / "template", root, dirs_exist_ok=True)
+            (root / "README.md").write_text("# My project\n", encoding="utf-8")
+            text = (root / "docs/decisions/README.md").read_text(encoding="utf-8")
+            sample = re.search(r"```markdown\n(---\n.*?)```", text, re.S)[1]
+            key = re.search(r"^id: (\S+)", sample, re.M)[1]
+            (root / f"docs/decisions/{key}.md").write_text(sample, encoding="utf-8")
+            for command in ("build", "check"):
+                result = self.run_tool(command, "--root", temp)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(f"waiting for a decision: {key}", result.stdout)
+
+    def test_samples_in_the_documents_are_valid(self):
+        for name in ("RULES.md", "RULES.ko.md", "README.md"):
+            with self.subTest(name):
+                text = (ROOT / name).read_text(encoding="utf-8")
+                meta, body = tool.parse(re.search(r"```markdown\n(---\n.*?)```", text, re.S)[1])
+                self.assertEqual(tool.field_errors(meta, body, meta["id"], [meta["area"]]), [])
+
+    def test_both_languages_have_the_same_shape(self):
+        shape = [re.findall(r"^(#+|\d+\.|\||-|```)(?= |\w|$)", (ROOT / x).read_text(encoding="utf-8"), re.M)
+                 for x in ("RULES.md", "RULES.ko.md")]
+        self.assertEqual(*shape)
+
+    def test_links_between_files(self):
+        for path in [*ROOT.glob("*.md"), *(ROOT / "example").rglob("*.md"), *(ROOT / "template").rglob("*.md")]:
+            for link in re.findall(r"\]\((?!https?:|#)([^)#]+)", path.read_text(encoding="utf-8")):
+                generated = path.is_relative_to(ROOT / "template") and link == "CURRENT.md"
+                self.assertTrue(generated or (path.parent / link).exists(), f"{path.name}: {link}")
+
+
+if __name__ == "__main__":
+    unittest.main()
