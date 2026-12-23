@@ -31,7 +31,7 @@ try:
 except ImportError:
     sys.exit("tabulex: PyYAML is missing. Install it: python3 -m pip install PyYAML")
 
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 HOME = "https://github.com/juhyeonglee0409/Tabulex"
 FOLDER = "docs/decisions"
 INACTIVE = "docs/decisions/inactive"  # proposals and decisions that lost their force
@@ -465,8 +465,9 @@ def study_errors(meta, body, stem):
         return out + [f"each finding is a line such as '- observed: What came out'. It starts with one of: {', '.join(VERDICTS)}"]
     if status == "done" or SUPERSEDED.fullmatch(status):
         out += [f"a finished study needs {x}" for x in ("findings", "evidence") if not meta.get(x)]
-        judged = {plain(v) for x in findings or [] for k, v in x.items() if k != "observed"}
+        judged = [plain(v) for x in findings or [] for k, v in x.items() if k != "observed"]
         out += [f"no finding answers this line under expect. Copy it word for word: {x}" for x in expect if plain(x) not in judged]
+        out += [f"more than one verdict for the same line under expect. Give it one: {x}" for x in expect if judged.count(plain(x)) > 1]
     for verdict, claim in ((k, v) for x in findings or [] for k, v in x.items()):
         if verdict in ("supported", "failed") and plain(claim) not in {plain(x) for x in expect}:
             out.append(f"'{verdict}' is only for a line under expect. Use observed for what you noticed along the way: {claim}")
@@ -528,20 +529,35 @@ def check_extra(root, decisions, extra, report):
     note(f"{len(studies)} studies, {len(extra) - len(studies)} releases")
 
 
+def releases_of(ids, extra):
+    """The newest release of each topic that carries one of these decisions and was not rolled back."""
+    topics = {}
+    for r in extra.values():
+        if r.status == "released" and ids & set(r.get("carries-out")):
+            topics.setdefault(f"RL_{r.topic}", []).append(r)
+    return {topic: newest(x) for topic, x in topics.items()}
+
+
 def newest(records):
     return max(records, key=lambda x: (x.id.rsplit("_", 2)[1], x.id), default=None)
 
 
 def missing_for(record, decisions, extra):
     """What is missing before this is finished, and what is worth knowing."""
-    missing, notes, everything = [], [], {**decisions, **extra}
+    missing, notes, everything, seen = [], [], {**decisions, **extra}, set()
 
     def look(r):
+        if r.id in seen:
+            return
+        seen.add(r.id)
         if r.id.startswith("DL"):
             if r.status != "accepted":
                 missing.append(f"{r.id}: not in force ({r.status})")
-            elif r.meta.get("needs-release") and r.id not in carried_out(extra):
-                missing.append(f"{r.id}: in no release yet")
+            elif r.meta.get("needs-release"):
+                if r.id not in carried_out(extra):
+                    missing.append(f"{r.id}: in no release yet")
+                for release in releases_of({r.id}, extra).values():
+                    look(release)
         elif r.id.startswith("RS"):
             if r.status != "done":
                 missing.append(f"{r.id}: " + ("no result yet" if r.status == "planned" else r.status))
@@ -555,12 +571,24 @@ def missing_for(record, decisions, extra):
             notes.extend(f"{r.id}: check {v}: {k}" for k, v in r.meta["checks"].items() if v in OPEN_CHECKS)
 
     look(record)
+    # Another release on the same topic says nothing about this goal. It has to carry the decision
+    mine = {record.id} if record.id.startswith("DL") else {
+        d.id for d in decisions.values() if d.status == "accepted" and record.id in d.get("depends-on")}
     for topic in record.get("done-when"):
+        if topic.startswith("RL"):
+            release = releases_of(mine, extra).get(topic)
+            if release:
+                look(release)
+            else:
+                exists = any(f"RL_{x.topic}" == topic for x in extra.values() if x.id.startswith("RL"))
+                missing.append(f"{topic}: " + (f"no release that stands carries {' or '.join(sorted(mine)) or 'a decision that rests on this'}"
+                                               if exists else "no record"))
+            continue
         same = [x for x in everything.values() if f"{x.id[:2]}_{x.topic}" == topic]
-        found = newest([x for x in same if x.status in ("accepted", "done", "released")]) or newest(same)
+        found = newest([x for x in same if x.status in ("accepted", "done")]) or newest(same)
         if not found:
             missing.append(f"{topic}: no record")
-        elif found is not record:
+        else:
             look(found)
     return missing, notes
 
@@ -582,7 +610,39 @@ def done(root, key):
     return report
 
 
-def compare_extra(root, base, fork, extra, report):
+def left_out(old, new, records):
+    """What an earlier version or a replaced record named and none of the new ones does. A link may move on to a newer version."""
+    have = {x for d in new for x in (*d.get("depends-on"), *d.get("supersedes"), d.id)}
+
+    def kept(ref):
+        d = records.get(ref)
+        if ref in have or not d or not d.successors and d.status not in LIVE:
+            return True  # also if what it rested on was dropped
+        return any(kept(x) for x in d.successors)
+
+    out = [f"depends-on {x}" for x in old.get("depends-on") or [] if not kept(x)]
+    out += [f"done-when {x}" for x in old.get("done-when") or [] if not any(x in d.get("done-when") for d in new)]
+    if old.get("needs-release") and not any(d.meta.get("needs-release") for d in new):
+        out.append("needs-release")
+    return out
+
+
+def compare_links(old, record, records, report):
+    """Warn about links and goals that disappeared since base, by an edit or because a new record did not take them over."""
+    if record.status in LIVE:
+        lost = left_out(old, [record], records)
+        if lost:
+            report.warnings.append(f"{record.id}: no longer names {', '.join(lost)}. Put it back unless that was on purpose, "
+                                   "because impact and done go by it. Tell the owner if a goal got smaller")
+    elif record.successors and not SUPERSEDED.fullmatch(str(old.get("status"))):
+        news = [records[x] for x in record.successors if x in records]
+        lost = left_out(record.meta, news, records) if news else []
+        if lost:
+            report.warnings.append(f"{', '.join(x.id for x in news)}: replaces {record.id} without {', '.join(lost)}. "
+                                   "Add what still applies, and tell the owner if a goal got smaller")
+
+
+def compare_extra(root, base, fork, decisions, extra, report):
     """Compare studies and releases with base: rewritten or deleted ones, new results and new releases."""
     err, warn, before = report.errors.append, report.warnings.append, {}
 
@@ -597,6 +657,8 @@ def compare_extra(root, base, fork, extra, report):
         if not ANY_ID.fullmatch(key) or not old:
             continue
         before[key] = old.get("status")
+        if key in extra:
+            compare_links(old, extra[key], {**decisions, **extra}, report)
         if old.get("status") == "planned":
             continue
         if not (root / name).exists():
@@ -616,12 +678,19 @@ def compare_extra(root, base, fork, extra, report):
     fresh = [x for k, x in extra.items() if x.status in ("done", "released") and before.get(k) not in ("done", "released")]
     for r in fresh:
         name = f"{r.folder}/{r.id}.md"
-        if r.get("expect"):
-            commits = [fork, *git(root, "log", "--format=%H", f"{fork}..HEAD", "--", name).stdout.split()]
-            plans = [x for x, _ in (version(c, name) for c in commits) if x.get("status") == "planned"]
-            if not any(x.get("expect") == r.meta["expect"] for x in plans):
+        if r.id.startswith("RS"):
+            commits = [*git(root, "log", "--format=%H", f"{fork}..HEAD", "--", name).stdout.split(), fork]
+            plans = [x for x, _ in (version(c, name) for c in commits) if x.get("status") == "planned"]  # newest first
+            same = [x for x in plans if x.get("expect") == r.meta.get("expect")]
+            if r.get("expect") and not same:
                 warn(f"{r.id}: no earlier commit has this plan. If expect was written or changed after the result was known, "
                      "remove it and list the findings as observed")
+            dropped = [x for x in (plans[0].get("expect") or [] if plans else []) if x not in r.get("expect")]
+            if dropped:
+                warn(f"{r.id}: the plan also expected this. Put it back and give it a verdict: {'; '.join(dropped)}")
+            if plans and not any(x.get("holds-for") == r.meta["holds-for"] for x in same or plans):
+                warn(f"{r.id}: holds-for is not what the plan said: {(same or plans)[0].get('holds-for')}. "
+                     "Put the plan's words back, unless the test covered less. A wider claim needs a test of its own")
         failed = [k for k, v in (r.meta.get("checks") or {}).items() if v == "failed"]
         if failed:
             warn(f"{r.id}: released although a check failed: {', '.join(failed)}. Tell the owner")
@@ -892,10 +961,7 @@ def compare(root, base, config, decisions, report, extra):
                 report.errors.append(f"{path.name}: a settled decision was turned back into a proposal")
             if old.get("status") == "accepted" and new.status == "rejected":
                 report.errors.append(f"{path.name}: an accepted decision cannot become rejected. Use deprecated and give the reason")
-            lost = [x for x in old.get("done-when") or [] if x not in new.get("done-when")]
-            lost += ["needs-release"] if old.get("needs-release") and not new.meta.get("needs-release") else []
-            if lost:
-                report.warnings.append(f"{path.name}: no longer asks for {', '.join(lost)}. Make sure the owner agreed")
+            compare_links(old, new, {**decisions, **extra}, report)
             if old.get("status") == new.status == "accepted":
                 if new.meta.get("enforced-by") and not old.get("enforced-by"):
                     hidden.append(new)
@@ -905,7 +971,7 @@ def compare(root, base, config, decisions, report, extra):
             if lost or without_later_notes(body) != without_later_notes(new.body):
                 report.warnings.append(f"{path.name}: the body of a settled decision changed. Make sure it is only a correction")
     if config["extended"]:
-        compare_extra(root, base, fork, extra, report)
+        compare_extra(root, base, fork, decisions, extra, report)
     raw = git(root, "diff", "-z", "--name-only", "--no-renames", "--relative", "--diff-filter=MDT", fork, "--", f"{EVIDENCE}/").stdout
     for name in filter(None, raw.split("\0")):
         report.errors.append(f"{name}: evidence was changed or deleted. Put it back, and add new results as a new file. "

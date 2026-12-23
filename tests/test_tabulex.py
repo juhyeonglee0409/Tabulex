@@ -770,6 +770,40 @@ class Impact(Case):
         self.assertIn(f"{B} mentions it", notes[1])
         self.assertEqual(notes[2:], ["also cited in: docs/how.md"])
 
+    def test_a_link_does_not_disappear_unnoticed(self):
+        self.add(A)
+        self.add(B, extra=f"depends-on:\n  - {A}\n")
+        self.check()
+        self.commit()
+        self.add(B)
+        self.warned(f"{B}: no longer names depends-on {A}", base="HEAD")
+        self.add(A, status="deprecated", body="\n## Why it was dropped\n\nNot needed\n")
+        self.assertFalse([x for x in self.clean(base="HEAD").warnings if "no longer names" in x])
+
+    def test_a_link_may_move_on_to_the_new_version(self):
+        self.add(A)
+        self.add(B, extra=f"depends-on:\n  - {A}\n")
+        self.check()
+        self.commit()
+        self.add(A, status=f"superseded by {C}")
+        self.add(C, scope="Other", extra=f"supersedes:\n  - {A}\n")
+        self.add(B, extra=f"depends-on:\n  - {C}\n")
+        self.assertEqual(self.clean(base="HEAD").warnings, [])
+
+    def test_a_new_decision_takes_the_links_over(self):
+        self.add(A)
+        self.add(B, extra=f"depends-on:\n  - {A}\n")
+        self.check()
+        self.commit()
+        self.add(B, status=f"superseded by {C}", extra=f"depends-on:\n  - {A}\n")
+        self.add(C, scope="Other", extra=f"supersedes:\n  - {B}\n")
+        self.warned(f"{C}: replaces {B} without depends-on {A}", base="HEAD")
+        self.add(C, scope="Other", extra=f"supersedes:\n  - {B}\ndepends-on:\n  - {A}\n")
+        self.assertEqual(self.clean(base="HEAD").warnings, [])
+        self.add(C, scope="Other", extra=f"supersedes:\n  - {B}\n")
+        self.commit()
+        self.assertEqual(self.clean(base="HEAD").warnings, [])  # said once
+
     def test_survives_a_cycle_and_refuses_an_unknown_id(self):
         self.add(A, extra=f"depends-on:\n  - {B}\n")
         self.add(B, extra=f"depends-on:\n  - {A}\n")
@@ -929,7 +963,7 @@ class Extended(Case):
         self.check()
         self.commit()
         self.add(A, extra="done-when:\n  - RL_P\n")
-        self.warned("no longer asks for RS_S, needs-release", base="HEAD")
+        self.warned("no longer names done-when RS_S, needs-release", base="HEAD")
 
     def test_a_failed_check_is_reported_once(self):
         self.add(A)
@@ -951,12 +985,68 @@ class Extended(Case):
         self.release(checks="  tests: failed\n  phone: not run\n")
         report = tool.done(self.root, A)
         self.assertEqual(report.errors, [f"{self.SHIP}: check failed: tests", f"{B}: not in force (proposed)"])
-        self.assertEqual(report.notes, [f"{self.STUDY}: unclear: It works", f"{self.SHIP}: check not run: phone"])
+        self.assertCountEqual(report.notes, [f"{self.STUDY}: unclear: It works", f"{self.SHIP}: check not run: phone"])
         self.release("RL_P_20260104_002")
         self.add(B)
         report = tool.done(self.root, A)
         self.assertEqual(report.errors, [])
         self.assertIn("nothing is missing", report.notes[-1])
+
+    def test_a_release_without_the_decision_does_not_finish_it(self):
+        later = "RL_P_20260104_002"
+        for goal in ("needs-release: yes\ndone-when:\n  - RL_P\n", "needs-release: yes\n", "done-when:\n  - RL_P\n"):
+            with self.subTest(goal):
+                self.add(A, extra=goal)
+                self.add(B)
+                self.release(checks="  tests: failed\n")
+                self.release(later, carries=B)
+                self.assertEqual(tool.done(self.root, A).errors, [f"{self.SHIP}: check failed: tests"])
+                self.release(later, carries=A)
+                self.assertEqual(tool.done(self.root, A).errors, [])
+        self.release(carries=B)
+        self.release(later, carries=B)
+        self.assertEqual(tool.done(self.root, A).errors, [f"RL_P: no release that stands carries {A}"])
+
+    def test_a_study_is_finished_by_a_release_of_what_rests_on_it(self):
+        self.study(extra="done-when:\n  - RL_P\n")
+        self.rests()
+        self.add(B)
+        self.release(carries=B)
+        self.assertIn(f"carries {A}", tool.done(self.root, self.STUDY).errors[0])
+        self.release("RL_P_20260104_002", carries=A)
+        self.assertEqual(tool.done(self.root, self.STUDY).errors, [])
+
+    def test_one_verdict_for_each_line(self):
+        self.study(findings=(("supported", "It works"), ("failed", "it works.")))
+        self.blocked("more than one verdict")
+        self.study(findings=(("supported", "It works"), ("unclear", "It works")))
+        self.blocked("more than one verdict")
+
+    def test_a_study_cannot_quietly_leave_its_plan(self):
+        self.add(A)
+        self.plan(expect=("It works", "It lasts"))
+        self.check()
+        self.commit()
+        self.study(expect=(), findings=(("observed", "It works"),))
+        self.warned("the plan also expected this. Put it back and give it a verdict: It works; It lasts", base="HEAD")
+        self.study(expect=("It works", "It lasts"), findings=(("supported", "It works"), ("failed", "It lasts")))
+        self.assertFalse([x for x in self.clean(base="HEAD").warnings if self.STUDY in x])
+        path = self.root / f"docs/research/{self.STUDY}.md"
+        path.write_text(path.read_text(encoding="utf-8").replace("holds-for: Here", "holds-for: Everywhere"), encoding="utf-8")
+        self.warned("holds-for is not what the plan said: Here", base="HEAD")
+
+    def test_a_study_that_loses_its_link(self):
+        third = "RS_T_20260103_003"
+        for status in ("done", "planned"):
+            with self.subTest(status):
+                write = self.study if status == "done" else self.plan
+                self.study()
+                write(third, extra=f"depends-on:\n  - {self.STUDY}\n")
+                self.rests(on=third)
+                self.check()
+                self.commit()
+                self.study(third)
+                self.warned(f"{third}: no longer names depends-on {self.STUDY}", base="HEAD")
 
     def test_done_wants_a_decision_after_a_study(self):
         self.study()

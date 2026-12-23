@@ -134,7 +134,7 @@ The tool blocks only problems that have one right answer.
 | --- | --- | --- |
 | Missing fields or reason, or a date in the future | A new decision that the owner did not settle, or recorded later without their words | Old rules left in a guide without an ID |
 | A new decision by the owner without their words, or with a placeholder such as `"..."` or `TBD` | A decision dropped without a replacement | Decisions in force that contradict each other |
-| A decision dropped, rejected or ruled out without a reason | A dependency that is no longer in force | Readings that became stricter than the original |
+| A decision dropped, rejected or ruled out without a reason | A dependency that is no longer in force, or a link that was removed or not taken over by a new decision | Readings that became stricter than the original |
 | Unknown or reused IDs, missing files, files not saved as UTF-8 | A review date that has come | Whether a moved decision still means the same |
 | Guides that cite a short ID or a decision not in force | Updates still pending | Whether each restriction has a reason and exceptions |
 | A proposal that replaces an accepted decision | Changes to the body of a settled decision | Whether `STATUS.md` is true and lists all open work |

@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.7.1
+
+A review found cases in which the tool said that all was well when it was not.
+
+**Fixed for every project**
+
+- `check --base` warns when a link under `depends-on` was removed. Until now `impact` simply got shorter. A link that moved on to the new version of a decision is fine, and so is one to something that was dropped.
+- It also warns when a new decision replaces an old one and leaves out what the old one rested on.
+
+**Fixed in the extended form**
+
+- `done` counts a release only if it carries the decision. A later release on the same topic with other decisions in it no longer hides a check that failed. With `needs-release` alone, `done` now also looks at the checks.
+- Each line under `expect` gets exactly one verdict.
+- `check --base` warns when `holds-for` differs from the plan, or when a line of the plan is gone from the finished study.
+- Studies and decisions that replace others, or lose something under `done-when` or `needs-release`, are treated like the links above.
+
+**To update a copy**
+
+Replace `tabulex.py`. If you use the extended form, also replace `docs/decisions/EXTENDED.md`.
+
 ## 1.7.0
 
 Projects that run studies or release versions can turn on an extended form. Without it, nothing changes.

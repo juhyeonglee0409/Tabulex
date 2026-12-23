@@ -78,7 +78,7 @@ Before you change a decision, or when the owner asks what a change would touch, 
 
 Never rewrite a settled decision or delete its file. In one commit:
 
-1. Write a new decision on the same topic, with the old ID under `supersedes`.
+1. Write a new decision on the same topic, with the old ID under `supersedes`. Take over what the old one names under `depends-on`, if it still applies.
 2. Once the new one is accepted, set the old status to `superseded by <new ID>`.
 3. If the old decision had more than one rule, add this table to the new one, so that no rule disappears unnoticed. Copy each old rule word for word.
 

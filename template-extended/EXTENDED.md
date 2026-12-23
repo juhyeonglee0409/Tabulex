@@ -17,7 +17,7 @@ IDs look like those of decisions: `RS_TOPIC_YYYYMMDD_NUMBER`. Other files in the
 Write one if a decision will rest on the result. A quick look needs no record.
 
 1. **Before you see any result, commit the plan.** Set the status to `planned` and write under `expect` what would count as an answer, so that anyone could judge it.
-2. Do the test. Set the status to `done`, copy each line of `expect` into `findings` and put the verdict in front of it.
+2. Do the test. Set the status to `done`, copy each line of `expect` into `findings` and put one verdict in front of it. Leave `holds-for` as it was planned, unless the test covered less.
 3. Record what follows from it as a decision that names the study under `depends-on`, also if everything stays as it is.
 
 ```markdown
@@ -115,6 +115,8 @@ A4 was sharp enough in the test.
 Owner's words: "A4 it is. Put it on the order page."
 ```
 
+A release counts only if it names the decision under `carries-out`. For a goal in a study, that is a decision that rests on the study.
+
 Before you tell the owner that it is finished, run `done`. It lists what is missing, and what was never checked:
 
 ```text
@@ -143,10 +145,11 @@ impact: 0 blocked, 0 warnings
 
 | Blocks | Warns or notes |
 | --- | --- |
-| A finished study without findings or evidence, or with a line of `expect` left unanswered | A result whose plan is in no earlier commit |
+| A finished study without findings or evidence, or with a line of `expect` that has no verdict or two | A result whose plan is in no earlier commit, or that departs from it |
 | `supported` or `failed` for something that was not under `expect` | A decision that rests on a study without a result, or on one that was replaced |
 | A finished study or a release that was rewritten or deleted | A release that went out although a check failed, or with a decision that the owner has not settled |
 | Something stopped or rolled back without a reason | Studies waiting for a result, and studies that no record rests on |
+| | Links and goals that were removed, or not taken over by a new record |
 | Links to records that do not exist | Decisions that are in no release yet, and goals that are not finished |
 
 - Merge without squashing if you want the earlier commit with the plan to stay visible.
