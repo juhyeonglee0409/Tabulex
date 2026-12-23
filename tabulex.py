@@ -2,6 +2,7 @@
 # Copyright (c) 2026 juhyeonglee0409. MIT License: https://github.com/juhyeonglee0409/Tabulex/blob/main/LICENSE
 """Tabulex: check decision records and generate docs/decisions/CURRENT.md.
 
+  python3 tabulex.py init --lang en      set up a repository; needs the template folders next to this file
   python3 tabulex.py build               regenerate CURRENT.md, and keep decisions that are not in force in inactive/
   python3 tabulex.py check               check format, links and CURRENT.md; never edits a file
   python3 tabulex.py check --base main   also compare with main: rules added, dropped or rewritten since
@@ -22,9 +23,13 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-import yaml
+try:
+    import yaml
+except ImportError:
+    sys.exit("tabulex: PyYAML is missing. Install it: python3 -m pip install PyYAML")
 
-VERSION = "1.5.2"
+VERSION = "1.5.3"
+HOME = "https://github.com/juhyeonglee0409/Tabulex"
 FOLDER = "docs/decisions"
 INACTIVE = "docs/decisions/inactive"  # proposals and decisions that lost their force
 EVIDENCE = "docs/evidence"  # raw output that a decision rests on, in one folder per decision
@@ -57,7 +62,7 @@ OPEN_WORK = re.compile(r"^## (Now|Next|지금 하는 일|다음 (?:할 )?일)[ \
 
 TEXT = {
     "en": {
-        "title": "Current rules",
+        "title": "Current rules", "entry": "Status and rules",
         "intro": ("This file is generated. Do not edit it. See [README.md](README.md) for how to change a rule.",
                   "The rules here, and the documents they point to, are in force now. "
                   "Open a decision file only to see the reason or to propose a change."),
@@ -69,7 +74,7 @@ TEXT = {
                   "If you cannot ask now, write 'State: not confirmed'"),
     },
     "ko": {
-        "title": "현재 규칙",
+        "title": "현재 규칙", "entry": "현황과 규칙",
         "intro": ("자동 생성 파일이다. 직접 고치지 않는다. 고치는 방법은 [README.md](README.md)에 있다.",
                   "여기 있는 규칙과 여기서 가리키는 문서가 지금 유효하다. "
                   "이유가 필요하거나 규칙을 바꾸자고 할 때만 결정 파일을 연다."),
@@ -743,14 +748,76 @@ def check(root, base=None):
     return report
 
 
+def init(root, language):
+    """Set up a repository. Never overwrites a file: on a conflict it stops before it writes anything."""
+    source, root = Path(__file__).resolve().parent, root.resolve()
+    templates = [source / x for x in ("template", "template-ko")[:2 if language == "ko" else 1]]
+    if not all(x.is_dir() for x in templates):
+        raise SystemExit(f"tabulex: init needs the template folders next to tabulex.py. Get them: git clone --depth 1 {HOME}")
+    top = git(root, "rev-parse", "--show-toplevel")
+    if top.returncode:
+        raise SystemExit(f"tabulex: {root} is not a Git repository. Run git init first")
+    if Path(top.stdout.strip()).resolve() != root:
+        raise SystemExit(f"tabulex: run init from the top folder of the repository: {top.stdout.strip()}")
+    if root == source:
+        raise SystemExit("tabulex: this is the copy of Tabulex itself. Run init from your own repository, or pass --root")
+    if (root / FOLDER / "config.yml").exists():
+        raise SystemExit("tabulex: Tabulex is already set up here. Nothing was changed")
+    files = {str(x.relative_to(folder).as_posix()): x for folder in templates for x in sorted(folder.rglob("*")) if x.is_file()}
+    entry = {x: read(files.pop(x)) for x in ("AGENTS.md", "CLAUDE.md")}
+    files["scripts/tabulex.py"] = Path(__file__).resolve()
+    taken = [x for x in files if (root / x).exists()]
+    if (root / FOLDER).exists() and not taken:
+        taken = [FOLDER]
+    if taken:
+        raise SystemExit(f"tabulex: already there: {', '.join(taken)}. Nothing was changed. "
+                         f"Move them or set up by hand. For an old decision log, see {HOME}/blob/main/RULES.md#moving-from-an-old-log")
+    for name in entry:
+        if (root / name).exists() and not is_utf8(root / name):
+            raise SystemExit(f"tabulex: {name}: {NOT_UTF8}. Nothing was changed")
+    for name, path in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(path.read_bytes())
+    agents, claude = root / "AGENTS.md", root / "CLAUDE.md"
+    if agents.exists():
+        add_to(agents, f"## {TEXT[language]['entry']}\n\n{entry['AGENTS.md']}")
+    else:
+        agents.write_text(f"# {root.name}\n\n{entry['AGENTS.md']}", encoding="utf-8")
+    present = read(claude).splitlines() if claude.exists() else []
+    same = claude.exists() and claude.samefile(agents)  # one is a link to the other
+    lines = [x for x in entry["CLAUDE.md"].splitlines() if x not in present and not (same and x == "@AGENTS.md")]
+    if lines:
+        add_to(claude, "\n".join(lines) + "\n")
+    report = build(root)
+    report.notes += [
+        f"set up: {', '.join(sorted((*files, *entry)))}",
+        "next: fill in docs/STATUS.md. Ask the owner whether the project is active, slow or stopped",
+        "next: name the areas in docs/decisions/config.yml, and list the documents that state rules under guides",
+        "next: record what the owner has already decided, as docs/decisions/README.md says. If there is nothing yet, record nothing",
+        "next: run python3 scripts/tabulex.py build, then check, and commit everything together",
+    ]
+    return report
+
+
+def add_to(path, text):
+    """Append to a file and leave what is there as it is."""
+    before = path.read_bytes() if path.exists() else b""
+    gap = "" if not before else "\n" if before.endswith(b"\n") else "\n\n"
+    path.write_bytes(before + (gap + text).encode("utf-8"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("build", "check"))
+    parser.add_argument("command", choices=("init", "build", "check"))
     parser.add_argument("--base", help="branch or commit to compare with, such as main")
+    parser.add_argument("--lang", choices=tuple(TEXT), default="en", help="language of the records that init sets up (default: en)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="repository root (default: current folder)")
     parser.add_argument("--version", action="version", version=f"tabulex {VERSION}")
     args = parser.parse_args()
-    report = build(args.root) if args.command == "build" else check(args.root, args.base)
+    if args.command == "init":
+        report = init(args.root, args.lang)
+    else:
+        report = build(args.root) if args.command == "build" else check(args.root, args.base)
     for label, items in (("BLOCK", report.errors), ("WARN", report.warnings), ("NOTE", report.notes)):
         for item in items:
             print(f"{label:5}  {item}")

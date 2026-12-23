@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.5.3
+
+The rules are the same. One command sets up a repository.
+
+**Added**
+
+- `tabulex.py init` copies the tool, the template and the workflow, and adds the entry text to `AGENTS.md` and `CLAUDE.md`. `--lang ko` sets up Korean records. It never overwrites a file. Run it from a clone, because it needs the template folders.
+- The [README](README.md#in-every-new-repository) has a text that tells an agent to set up every new repository.
+- `AGENTS.md` and `CLAUDE.md` are now in the template, and `AGENTS.md` and `config.yml` also in Korean.
+
+**Changed**
+
+- The template lists `AGENTS.md` under `guides` instead of `README.md`, because a new repository may not have a README.
+
+A copy that is already set up needs no update.
+
 ## 1.5.2
 
 The rules are the same, in half the length. `RULES.md` went from 434 lines to 213, because it no longer repeats what other documents say.

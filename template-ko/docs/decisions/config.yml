@@ -1,0 +1,36 @@
+# tabulex.py 설정
+
+# CURRENT.md에 쓰는 말: en 또는 ko
+language: ko
+
+# decision-makers에 최종 결정권자를 적는 이름
+owner: 사용자
+
+# 프로젝트의 상태와 안 끝난 일을 적는 파일. MASTER_CONTEXT.md처럼 다른 파일이어도 된다
+status: docs/STATUS.md
+
+# 분야. CURRENT.md에 이 순서로 나온다
+areas:
+  - 작업 방식
+  - 결과물
+
+# 선택. CURRENT.md가 길어지면 쓴다. 어떤 작업에나 필요한 분야를 적는다.
+# 나머지 분야는 docs/decisions/areas/의 파일로 나뉜다
+# always-read:
+#   - 작업 방식
+
+# 규칙이 적힌 문서. README.md도 규칙이 있으면 적는다. 효력이 없는 결정을 인용하는지 검사한다
+guides:
+  - AGENTS.md
+
+# 선택. 이제 쓰지 않는 옛 로그. 항목은 "## DL_..."로 시작한다
+# archive: docs/archive/DECISION_LOG.md
+
+# 선택. 지난 일만 적힌 파일과 폴더. 옛 결정을 인용해도 검사하지 않는다
+# history:
+#   - docs/meeting-notes
+
+# 선택. 안내서에서 지난 일을 적어 옛 결정을 인용해도 되는 부분
+# history-sections:
+#   docs/guide.md:
+#     - "변경 기록"

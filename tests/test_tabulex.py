@@ -915,47 +915,100 @@ class ThisRepository(unittest.TestCase):
             self.assertIn("Ask whether it still holds", result.stdout)  # the dates in the example stay as they are
             self.assertEqual(before, {p: p.read_bytes() for p in root.rglob("*") if p.is_file()})
 
-    def test_template_works_as_the_readme_says(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            shutil.copytree(ROOT / "template", root, dirs_exist_ok=True)
-            (root / "README.md").write_text("# My project\n", encoding="utf-8")
-            page = root / "docs/STATUS.md"
-            self.assertIn("\nState: not confirmed\n", page.read_text(encoding="utf-8"))
-            page.write_text(page.read_text(encoding="utf-8").replace("State: not confirmed\n", STATE), encoding="utf-8")
-            text = (root / "docs/decisions/README.md").read_text(encoding="utf-8")
-            sample = re.search(r"```markdown\n(---\n.*?)```", text, re.S)[1]
-            key = re.search(r"^id: (\S+)", sample, re.M)[1]
-            (root / f"docs/decisions/{key}.md").write_text(sample, encoding="utf-8")
-            for command in ("build", "check"):
-                result = self.run_tool(command, "--root", temp)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn(f"waiting for a decision: {key}", result.stdout)
-            self.assertIn("0 warnings", result.stdout)
+    def new_repository(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve() / "my-project"
+        root.mkdir()
+        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+        return root
 
-    def test_korean_template_works_as_the_readme_says(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            for name in ("template", "template-ko"):
-                shutil.copytree(ROOT / name, root, dirs_exist_ok=True)
-            (root / "README.md").write_text("# 내 프로젝트\n", encoding="utf-8")
-            config = root / "docs/decisions/config.yml"
-            text = config.read_text(encoding="utf-8")
-            for old, new in (("language: en", "language: ko"), ("owner: Owner", "owner: 사용자"), ("  - Product\n", "  - 작업 방식\n")):
-                self.assertIn(old, text)
-                text = text.replace(old, new)
-            config.write_text(text, encoding="utf-8")
-            page = root / "docs/STATUS.md"
-            self.assertIn("\n상태: 확인 필요\n", page.read_text(encoding="utf-8"))
-            page.write_text(page.read_text(encoding="utf-8").replace("상태: 확인 필요\n", f"상태: 진행 중 ({TODAY} 확인)\n"), encoding="utf-8")
-            sample = re.search(r"```markdown\n(---\n.*?)```", (root / "docs/decisions/README.md").read_text(encoding="utf-8"), re.S)[1]
-            sample = sample.replace("status: proposed", "status: accepted").replace('확정 원문: "..."', '확정 원문: "그렇게 하자"')
-            (root / "docs/decisions/DL_EXAMPLE_TOPIC_20260101_001.md").write_text(sample, encoding="utf-8")
-            for command in ("build", "check"):
-                result = self.run_tool(command, "--root", temp)
+    def files(self, root):
+        return {x.relative_to(root).as_posix(): x.read_bytes() for x in root.rglob("*") if x.is_file() and ".git" not in x.relative_to(root).parts}
+
+    def test_init_works_as_the_readme_says(self):
+        for lang, unsure, sure, quote in (("en", "State: not confirmed\n", STATE, None),
+                                          ("ko", "상태: 확인 필요\n", f"상태: 진행 중 ({TODAY} 확인)\n", '확정 원문: "그렇게 하자"')):
+            with self.subTest(lang):
+                root = self.new_repository()
+                result = self.run_tool("init", "--lang", lang, "--root", str(root))
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("1 decisions in force, 0 without", result.stdout)
-            self.assertIn("0 warnings", result.stdout)
+                self.assertTrue((root / "AGENTS.md").read_text(encoding="utf-8").startswith("# my-project\n\n"))
+                self.assertEqual((root / "CLAUDE.md").read_text(encoding="utf-8"), "@AGENTS.md\n@docs/STATUS.md\n@docs/decisions/CURRENT.md\n")
+                self.assertTrue((root / ".github/workflows/decisions.yml").exists())
+                copy = [sys.executable, str(root / "scripts/tabulex.py")]
+                result = subprocess.run([*copy, "check", "--root", str(root)], capture_output=True, text=True, encoding="utf-8")
+                self.assertIn("0 blocked, 1 warnings", result.stdout)  # the owner has not confirmed the state
+                page = root / "docs/STATUS.md"
+                self.assertIn(f"\n{unsure}", page.read_text(encoding="utf-8"))
+                page.write_text(page.read_text(encoding="utf-8").replace(unsure, sure), encoding="utf-8")
+                sample = re.search(r"```markdown\n(---\n.*?)```", (root / "docs/decisions/README.md").read_text(encoding="utf-8"), re.S)[1]
+                if quote:
+                    sample = sample.replace("status: proposed", "status: accepted").replace('확정 원문: "..."', quote)
+                    settings = root / "docs/decisions/config.yml"
+                    area = re.search(r"^area: (.+)$", sample, re.M)[1]
+                    self.assertIn(f"  - {area}\n", settings.read_text(encoding="utf-8"))
+                key = re.search(r"^id: (\S+)", sample, re.M)[1]
+                (root / f"docs/decisions/{key}.md").write_text(sample, encoding="utf-8")
+                for command in ("build", "check"):
+                    result = self.run_tool(command, "--root", str(root))
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("1 decisions in force, 0 without" if quote else f"waiting for a decision: {key}", result.stdout)
+                self.assertIn("0 warnings", result.stdout)
+
+    def test_init_keeps_what_is_there(self):
+        root = self.new_repository()
+        (root / "AGENTS.md").write_bytes(b"# Mine\r\n\r\nKeep this")
+        (root / "CLAUDE.md").write_text("Mine\n@AGENTS.md\n", encoding="utf-8")
+        (root / "README.md").write_text("Mine\n", encoding="utf-8")
+        self.assertEqual(self.run_tool("init", "--root", str(root)).returncode, 0)
+        after = self.files(root)
+        self.assertTrue(after["AGENTS.md"].startswith(b"# Mine\r\n\r\nKeep this\n\n## Status and rules\n\nBefore you start"))
+        self.assertEqual(after["CLAUDE.md"], b"Mine\n@AGENTS.md\n\n@docs/STATUS.md\n@docs/decisions/CURRENT.md\n")
+        self.assertEqual(after["README.md"], b"Mine\n")
+        again = self.run_tool("init", "--root", str(root))
+        self.assertEqual(again.returncode, 1)
+        self.assertIn("already set up", again.stderr)
+        self.assertEqual(self.files(root), after)
+
+    @unittest.skipIf(os.name == "nt", "needs symbolic links")
+    def test_init_when_claude_md_is_a_link(self):
+        root = self.new_repository()
+        (root / "AGENTS.md").write_text("Mine\n", encoding="utf-8")
+        (root / "CLAUDE.md").symlink_to("AGENTS.md")
+        self.assertEqual(self.run_tool("init", "--root", str(root)).returncode, 0)
+        self.assertTrue((root / "CLAUDE.md").is_symlink())
+        self.assertNotIn("@AGENTS.md", (root / "AGENTS.md").read_text(encoding="utf-8"))
+
+    def test_init_stops_before_it_writes(self):
+        for name, text in (("docs/STATUS.md", "Mine\n"), ("scripts/tabulex.py", "Mine\n"), ("docs/decisions/0001-old.md", "Mine\n")):
+            with self.subTest(name):
+                root = self.new_repository()
+                (root / name).parent.mkdir(parents=True)
+                (root / name).write_text(text, encoding="utf-8")
+                before = self.files(root)
+                result = self.run_tool("init", "--root", str(root))
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Nothing was changed", result.stderr)
+                self.assertEqual(self.files(root), before)
+
+    def test_init_in_the_wrong_place(self):
+        root = self.new_repository()
+        (root / "sub").mkdir()
+        self.assertIn("top folder", self.run_tool("init", "--root", str(root / "sub")).stderr)
+        self.assertIn("copy of Tabulex itself", self.run_tool("init", "--root", str(ROOT)).stderr)
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertIn("not a Git repository", self.run_tool("init", "--root", temp).stderr)
+            alone = Path(temp) / "tabulex.py"
+            shutil.copy(ROOT / "tabulex.py", alone)
+            result = subprocess.run([sys.executable, str(alone), "init", "--root", str(root)], capture_output=True, text=True, encoding="utf-8")
+            self.assertIn("git clone", result.stderr)
+        self.assertEqual(self.files(root), {})
+
+    def test_the_example_starts_like_the_template(self):
+        title, text = (ROOT / "example/AGENTS.md").read_text(encoding="utf-8").split("\n\n", 1)
+        self.assertEqual(text, (ROOT / "template/AGENTS.md").read_text(encoding="utf-8"))
+        self.assertEqual((ROOT / "example/CLAUDE.md").read_bytes(), (ROOT / "template/CLAUDE.md").read_bytes())
 
     def test_samples_in_the_documents_are_valid(self):
         for name in ("README.md", "template/docs/decisions/README.md", "template-ko/docs/decisions/README.md"):
@@ -965,7 +1018,7 @@ class ThisRepository(unittest.TestCase):
                 self.assertEqual(tool.field_errors(meta, body, meta["id"], [meta["area"]], meta["decision-makers"]), [])
 
     def test_both_languages_have_the_same_shape(self):
-        for pair in (("RULES.md", "RULES.ko.md"), *((f"template/{x}", f"template-ko/{x}") for x in ("docs/STATUS.md", "docs/decisions/README.md"))):
+        for pair in (("RULES.md", "RULES.ko.md"), *((f"template/{x}", f"template-ko/{x}") for x in ("AGENTS.md", "docs/STATUS.md", "docs/decisions/README.md"))):
             with self.subTest(pair):
                 shape = [re.findall(r"^ *(#+|\d+\.|\||-|```)(?= |\w|$)", (ROOT / x).read_text(encoding="utf-8"), re.M) for x in pair]
                 self.assertEqual(*shape)

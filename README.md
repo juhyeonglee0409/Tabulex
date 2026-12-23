@@ -60,11 +60,21 @@ The [example](example/) shows a status page next to it.
 
 ## Set it up
 
-You need Git, Python 3.9 or later and PyYAML.
+You need Git, Python 3.9 or later and PyYAML. In the top folder of your repository, run:
 
-1. Copy [`tabulex.py`](tabulex.py) to `scripts/` in your repository, and the contents of [`template/`](template/) to its root. To keep records in Korean, copy [`template-ko/`](template-ko/) over it, and set `language: ko` and `owner: 사용자` in `docs/decisions/config.yml`.
-2. Edit `docs/decisions/config.yml`: name your areas and list the documents that contain rules.
-3. Fill in `docs/STATUS.md`. The owner says which state the project is in, and you write it with today's date:
+```bash
+dir=$(mktemp -d)
+git clone --depth 1 https://github.com/juhyeonglee0409/Tabulex "$dir"
+python3 -m pip install PyYAML
+python3 "$dir/tabulex.py" init
+```
+
+For records in Korean, use `init --lang ko`.
+If pip refuses because the environment is externally managed, as with Python from Homebrew, add `--user --break-system-packages` to its command.
+
+`init` copies the tool, the [template](template/) and a GitHub Actions workflow. It adds the entry text to `AGENTS.md` and `CLAUDE.md`, and leaves what is already in them as it is. If any other file is already there, it stops and changes nothing. Then:
+
+1. Fill in `docs/STATUS.md`. The owner says which state the project is in, and you write it with today's date:
 
    ```text
    State: active (confirmed 2026-04-12)
@@ -72,35 +82,34 @@ You need Git, Python 3.9 or later and PyYAML.
 
    Use `slow` if nothing is due. `stopped` also needs a decision. See [Is the project still running?](RULES.md#is-the-project-still-running)
 
-4. Write your first decision. [`docs/decisions/README.md`](template/docs/decisions/README.md) has the format.
-5. Build and check:
+2. Edit `docs/decisions/config.yml`: name your areas and list the documents that contain rules.
+3. Record what the owner has already decided. [`docs/decisions/README.md`](template/docs/decisions/README.md) has the format. If there is nothing yet, record nothing.
+4. Build and check, then commit everything together:
 
    ```bash
-   pip install PyYAML
    python3 scripts/tabulex.py build
    python3 scripts/tabulex.py check
    ```
 
-6. Add this to `AGENTS.md`:
-
-   ```markdown
-   Before you start, read `docs/STATUS.md` (state of the project and open work) and `docs/decisions/CURRENT.md` (rules in force), unless you already see them.
-   Go by the state at the top of `docs/STATUS.md`. If it is `slow`, call nothing urgent. If it is `stopped`, start and recommend nothing unless the owner asks for it. If it is not confirmed, or `active` or `slow` and confirmed more than 30 days ago, ask the owner before you recommend work.
-   A rule in `docs/decisions/inactive/` has no force.
-   Before you try a new approach, or when asked why something was not used, search `docs/decisions/` and `docs/evidence/` for it.
-   To add or change a rule, follow `docs/decisions/README.md`.
-   When you finish or stop, update `docs/STATUS.md` in the same commit, and say which decisions you recorded, or that there were none.
-   ```
-
-7. If you use Claude Code, add this to `CLAUDE.md`. It loads the files at the start of every session, so an agent cannot skip them:
-
-   ```text
-   @AGENTS.md
-   @docs/STATUS.md
-   @docs/decisions/CURRENT.md
-   ```
-
 From the second commit on, run `check --base main` to also see which rules were added, dropped or rewritten. The template includes a GitHub Actions workflow that does this on every push. Already have a decision log? See [Moving from an old log](RULES.md#moving-from-an-old-log).
+
+### In every new repository
+
+If AI agents create your repositories, tell them once. Put this where your agent keeps instructions for all projects, such as your personal preferences in Claude or `~/.codex/AGENTS.md` for Codex on your computer:
+
+```text
+When you create a repository for me, or start work in one that is still empty, set up Tabulex first.
+Skip it in forks, copies of other people's repositories and throwaway experiments, and if docs/decisions/ exists. In a repository that already has content, ask me first.
+How: follow "Set it up" at https://github.com/juhyeonglee0409/Tabulex. Then ask me what the project is and whether it is active.
+```
+
+In Korean:
+
+```text
+내 저장소를 새로 만들거나 아직 비어 있는 저장소에서 작업을 시작할 때는 먼저 Tabulex를 설치한다.
+포크, 남의 저장소를 복사한 것, 금방 버릴 실험, 이미 docs/decisions/가 있는 저장소에는 설치하지 않는다. 이미 내용이 있는 저장소라면 먼저 나에게 묻는다.
+방법: https://github.com/juhyeonglee0409/Tabulex 의 "Set it up"을 따르고, init에 --lang ko를 붙인다. 설치한 뒤 어떤 프로젝트인지, 지금 진행 중인지 나에게 묻는다.
+```
 
 ## "Why didn't we use that?"
 

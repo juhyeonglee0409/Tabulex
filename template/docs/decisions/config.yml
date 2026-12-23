@@ -19,9 +19,9 @@ areas:
 # always-read:
 #   - Workflow
 
-# Documents that contain rules. The checker looks for outdated citations in them.
+# Documents that contain rules, such as README.md. The checker looks for outdated citations in them.
 guides:
-  - README.md
+  - AGENTS.md
 
 # Optional: an old log that is no longer in force. Its entries start with "## DL_..."
 # archive: docs/archive/DECISION_LOG.md
