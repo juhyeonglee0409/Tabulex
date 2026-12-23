@@ -1,6 +1,6 @@
 # Recording decisions
 
-This repository follows [Tabulex](https://github.com/juhyeonglee0409/Tabulex) version 1.5. This page says how to write, change and look up a decision. The [rules](https://github.com/juhyeonglee0409/Tabulex/blob/main/RULES.md) say the rest, such as what counts as a decision and who settles what.
+This repository follows [Tabulex](https://github.com/juhyeonglee0409/Tabulex) version 1.6. This page says how to write, change and look up a decision. The [rules](https://github.com/juhyeonglee0409/Tabulex/blob/main/RULES.md) say the rest, such as what counts as a decision and who settles what.
 
 Day to day, read [CURRENT.md](CURRENT.md) for the rules in force and [STATUS.md](../STATUS.md) for the state of the project and open work. If `CURRENT.md` links to pages for other areas, read the ones your task touches, and also those you are not sure about. Open a decision only for its reason or to propose a change. Only `accepted` decisions are in force. Files in `inactive/` are proposals and old decisions, and have no force.
 
@@ -37,6 +37,7 @@ Owner's words: "..."
 ```
 
 - **`decision-makers` says who settled it,** by name, separated by commas. Use the agent's name if it decided within the scope it was given. Leave out `proposed-by` if the same person proposed it.
+- **If it rests on another decision, name that one under `depends-on`.** Ask: if that one changed, would this one have to be reviewed? Name only the nearest one. The tool follows the links from there.
 - **Never invent a quote or a reason.** If a decision was settled earlier and you cannot find the owner's words, add `recorded` with today's date and write "No quote on record".
 
 ### Write the rule
@@ -64,7 +65,7 @@ Owner's words: "..."
 | `review-when` | the rule forbids or limits something. A condition or a date |
 | `enforced-by` | a script or test checks every rule in it. Give its path. The rules pages then show only the title |
 | `supersedes` | it replaces a decision |
-| `depends-on` | it must be reviewed if another decision changes |
+| `depends-on` | it rests on another decision and must be reviewed if that one changes |
 | `pending-updates` | another repository or document still has to be updated |
 | `recorded` | it was settled before the day it is written down. Give the day it is written down |
 | `migrated-from` | it was moved from an old log. Give the old IDs |
@@ -72,6 +73,8 @@ Owner's words: "..."
 Add `## Considered Options` and `## Consequences` for decisions that are hard to undo, affect another repository, or involve cost, personal data or publishing.
 
 ## Change a decision
+
+Before you change a decision, or when the owner asks what a change would touch, run `python3 scripts/tabulex.py impact <ID>`. It lists the decisions that rest on it, the direct ones first and the rest under them. Read each one and tell the owner which would have to change too.
 
 Never rewrite a settled decision or delete its file. In one commit:
 
@@ -97,7 +100,7 @@ Never rewrite a settled decision or delete its file. In one commit:
 | One decision becomes several | List all new IDs in the old status, and put the full carry-over table in one of the new files |
 | It is dropped without a replacement | Set `deprecated` and add `## Why it was dropped` with the reason and who decided it |
 | Something dropped, rejected or replaced is wanted again | Write a new decision. The old one keeps its status |
-| A decision it depends on changes | Check whether this one still holds |
+| A decision it depends on changes | Check whether this one still holds. If it does, name the new decision under `depends-on`. If not, change this one too |
 | The owner is not ready to decide | Leave the new one `proposed` with `review-when`. The old decision stays in force |
 
 You may still update the status, `area`, `review-when`, `enforced-by`, `depends-on`, `pending-updates` and typos in the body, add the reason when you drop a decision, and add rows under `## Ruled out`. Leave `rule`, `scope`, the dates, the decision-makers and the `supersedes` links as they were.

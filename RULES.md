@@ -1,4 +1,4 @@
-# Tabulex rules, version 1.5
+# Tabulex rules, version 1.6
 
 [한국어](RULES.ko.md)
 
@@ -198,6 +198,7 @@ Write the change and its reason in [CHANGELOG.md](CHANGELOG.md), raise the versi
 - That mentioning the old way pulls an agent towards it comes from the authors' experience and other developers' reports, not from a study.
 - The tool cannot tell whether a decision really came from the owner. An agent can invent a quote. So the owner should look at every new rule before it is merged. If agents push with an account of their own, you can also make GitHub require your review for `docs/decisions/`.
 - The tool cannot tell that something was tried and never written down. If a search finds nothing, that does not prove nobody tried it.
+- `impact` follows only the links that someone wrote under `depends-on`. It lists what to read again and cannot tell which of it is wrong.
 - The tool compares topics and scopes as text. It misses two decisions on the same question that use different words.
 - Splitting shortens what an agent reads at once. A project with many rules still has many rules.
 - The tool warns about an old confirmation only when someone runs it, and nobody runs it in a project that stopped. The agent has to look at the date itself.

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.6.0
+
+The tool shows what a change would touch.
+
+**Added**
+
+- `tabulex.py impact <ID>` lists the decisions that rest on this one, the direct ones first and the rest under them. It follows `depends-on` to the end, also through a decision that was replaced. It names decisions that mention the ID without a link, and other files that cite it.
+- The [recording guide](template/docs/decisions/README.md) says when to write `depends-on`, and to run `impact` before changing a decision. Until now `check` warned only afterwards, and only about direct links.
+- A [design](design/extended.md) for research records, releases and a completion check. Nothing of it is built.
+
+**To update a copy**
+
+1. Replace `tabulex.py`.
+2. Replace `docs/decisions/README.md` with the new guide and add back what you wrote for your own project.
+3. In `AGENTS.md`, change the line about rules to the one in the [template](template/AGENTS.md).
+4. Links for old decisions can wait. Add them when you next work on one.
+
 ## 1.5.3
 
 The rules are the same. One command sets up a repository.

@@ -722,6 +722,62 @@ class Links(Case):
             self.assertIn(words, text)
 
 
+class Impact(Case):
+    def impact(self, key):
+        report, lines = tool.impact(self.root, key)
+        self.assertEqual(report.errors, [])
+        return report.notes, lines
+
+    def test_follows_the_links_to_the_end(self):
+        self.add(A)
+        self.add(B, extra=f"depends-on:\n  - {A}\n")
+        self.add(C, status="proposed", extra=f"depends-on:\n  - {B}\n")
+        notes, lines = self.impact(A)
+        self.assertEqual(lines, [f"Title of {A} ({A})", f"  Title of {B} ({B})", f"    Title of {C} ({C}, proposed)"])
+        self.assertIn("1 that rest on it directly, 1 through another", notes[0])
+        self.assertEqual(len(self.impact(B)[1]), 2)
+
+    def test_lists_each_decision_once_by_the_shortest_way(self):
+        self.add(A)
+        self.add(B, extra=f"depends-on:\n  - {A}\n")
+        self.add(C, extra=f"depends-on:\n  - {B}\n  - {A}\n")
+        self.assertEqual(self.impact(A)[1][1:], [f"  Title of {B} ({B})", f"  Title of {C} ({C})"])
+
+    def test_a_link_to_a_replaced_decision_counts_for_the_new_one(self):
+        self.add(A, status=f"superseded by {B}")
+        self.add(B, extra=f"supersedes:\n  - {A}\n")
+        self.add(C, extra=f"depends-on:\n  - {A}\n")
+        self.assertEqual(self.impact(B)[1][1:], [f"  Title of {C} ({C})"])
+        self.assertEqual(self.impact(A)[1], [f"Title of {A} ({A}, not in force)", f"  Title of {C} ({C})"])
+
+    def test_leaves_out_what_is_not_in_force_unless_it_leads_further(self):
+        self.add(A)
+        self.add(B, status="deprecated", extra=f"depends-on:\n  - {A}\n", body="\n## Why it was dropped\n\nNot needed\n")
+        self.assertEqual(self.impact(A)[1][1:], [])
+        self.add(C, extra=f"depends-on:\n  - {B}\n")
+        notes, lines = self.impact(A)
+        self.assertEqual(lines[1:], [f"  Title of {B} ({B}, not in force)", f"    Title of {C} ({C})"])
+        self.assertIn("0 that rest on it directly, 1 through another", notes[0])
+
+    def test_says_where_a_link_may_be_missing(self):
+        self.add(A)
+        self.add(B, body=f"\nSee {A}.\n")
+        self.write("docs/how.md", f"See {A}.\n")
+        self.write("docs/longer.md", f"See {A}B.\n")
+        self.write("docs/archive/LOG.md", f"# Old log\n\n{A}\n")
+        notes, _ = self.impact(A)
+        self.assertIn("no decision names it", notes[0])
+        self.assertIn(f"{B} mentions it", notes[1])
+        self.assertEqual(notes[2:], ["also cited in: docs/how.md"])
+
+    def test_survives_a_cycle_and_refuses_an_unknown_id(self):
+        self.add(A, extra=f"depends-on:\n  - {B}\n")
+        self.add(B, extra=f"depends-on:\n  - {A}\n")
+        self.assertEqual(len(self.impact(A)[1]), 2)
+        with self.assertRaisesRegex(SystemExit, "no decision to read"):
+            tool.impact(self.root, C)
+
+
 class Guides(Case):
     def test_citations(self):
         self.add(A)
@@ -915,6 +971,14 @@ class ThisRepository(unittest.TestCase):
             self.assertIn("Ask whether it still holds", result.stdout)  # the dates in the example stay as they are
             self.assertEqual(before, {p: p.read_bytes() for p in root.rglob("*") if p.is_file()})
 
+    def test_impact_as_the_readme_shows(self):
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        key, shown = re.search(r"^\$ python3 scripts/tabulex\.py impact (\S+)\n(.*?)```", text, re.M | re.S).groups()
+        result = self.run_tool("impact", key, "--root", str(ROOT / "example"))
+        self.assertEqual((result.returncode, result.stdout), (0, shown))
+        self.assertEqual(self.run_tool("impact").returncode, 2)
+        self.assertEqual(self.run_tool("check", key).returncode, 2)
+
     def new_repository(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -1018,7 +1082,7 @@ class ThisRepository(unittest.TestCase):
                 self.assertEqual(tool.field_errors(meta, body, meta["id"], [meta["area"]], meta["decision-makers"]), [])
 
     def test_both_languages_have_the_same_shape(self):
-        for pair in (("RULES.md", "RULES.ko.md"), *((f"template/{x}", f"template-ko/{x}") for x in ("AGENTS.md", "docs/STATUS.md", "docs/decisions/README.md"))):
+        for pair in (("RULES.md", "RULES.ko.md"), ("design/extended.md", "design/extended.ko.md"), *((f"template/{x}", f"template-ko/{x}") for x in ("AGENTS.md", "docs/STATUS.md", "docs/decisions/README.md"))):
             with self.subTest(pair):
                 shape = [re.findall(r"^ *(#+|\d+\.|\||-|```)(?= |\w|$)", (ROOT / x).read_text(encoding="utf-8"), re.M) for x in pair]
                 self.assertEqual(*shape)
@@ -1032,7 +1096,7 @@ class ThisRepository(unittest.TestCase):
                 self.assertTrue(tool.STATE.match(line), f"{name}: {line}")
 
     def test_links_between_files(self):
-        for path in [*ROOT.glob("*.md"), *(x for name in ("example", "template", "template-ko") for x in (ROOT / name).rglob("*.md"))]:
+        for path in [*ROOT.glob("*.md"), *(x for name in ("design", "example", "template", "template-ko") for x in (ROOT / name).rglob("*.md"))]:
             for link, title in re.findall(r"\]\((?!https?:)([^)#]*)#?([^)]*)\)", path.read_text(encoding="utf-8")):
                 if link == "CURRENT.md" and path.relative_to(ROOT).parts[0].startswith("template"):
                     continue  # generated

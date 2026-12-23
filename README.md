@@ -123,6 +123,22 @@ docs/decisions/DL_ORIGINALS_20260302_001.md:33:Output: `docs/evidence/DL_ORIGINA
 
 This keeps one failed test from turning into a ban, and lets anyone check the reason later. The [recording guide](template/docs/decisions/README.md#write-down-what-was-not-used) says how to write it down.
 
+## "What else would that change?"
+
+Decisions rest on each other. If the album came out on another day, the deadline for photos would be wrong, and so would the day on which they are chosen. `impact` lists them before anyone changes anything:
+
+```text
+$ python3 scripts/tabulex.py impact DL_ALBUM_SCHEDULE_20260410_003
+When albums are published (DL_ALBUM_SCHEDULE_20260410_003)
+  When photos are due (DL_PHOTO_DEADLINE_20260412_005)
+    How photos are chosen (DL_PHOTO_CHOICE_20260412_006)
+NOTE   to review if it changes: 1 that rest on it directly, 1 through another decision
+NOTE   also cited in: docs/publishing.md
+impact: 0 blocked, 0 warnings
+```
+
+It follows the links that a decision names under `depends-on`, so it finds only what someone wrote down. The list says what to read again, not what is wrong.
+
 ## What the checker does
 
 `check` never edits a file. It blocks problems with one right answer, for example:
@@ -151,7 +167,9 @@ It does not understand sentences. It cannot tell that a guide states an old rule
 
 ## Status
 
-Version 1.5.2 ([changes](CHANGELOG.md)). The decision files have been set up in four real projects, and the status page with the state of the project in three. Evidence folders have not been used in real work yet, and nothing here has been used for a long time.
+Version 1.6.0 ([changes](CHANGELOG.md)). The decision files have been set up in four real projects, and the status page with the state of the project in three. Evidence folders have not been used in real work yet, and nothing here has been used for a long time.
+
+A [design](design/extended.md) for projects that also run studies and release versions is written down but not built.
 
 ## License
 

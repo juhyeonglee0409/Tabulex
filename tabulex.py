@@ -6,6 +6,7 @@
   python3 tabulex.py build               regenerate CURRENT.md, and keep decisions that are not in force in inactive/
   python3 tabulex.py check               check format, links and CURRENT.md; never edits a file
   python3 tabulex.py check --base main   also compare with main: rules added, dropped or rewritten since
+  python3 tabulex.py impact <ID>         list the decisions that rest on this one, to review them if it changes
 
 Run it from the root of your repository, or pass --root. It needs Git, Python 3.9+ and PyYAML.
 Exit code: 1 if something is blocked, 0 if there are only warnings.
@@ -28,7 +29,7 @@ try:
 except ImportError:
     sys.exit("tabulex: PyYAML is missing. Install it: python3 -m pip install PyYAML")
 
-VERSION = "1.5.3"
+VERSION = "1.6.0"
 HOME = "https://github.com/juhyeonglee0409/Tabulex"
 FOLDER = "docs/decisions"
 INACTIVE = "docs/decisions/inactive"  # proposals and decisions that lost their force
@@ -748,6 +749,59 @@ def check(root, base=None):
     return report
 
 
+def impact(root, key):
+    """The decisions that rest on this one through depends-on, as indented lines, and what else to look at."""
+    report = Report()
+    config, decisions = load(root, report)
+    if key not in decisions:
+        raise SystemExit(f"tabulex: no decision to read with this id: {key}")
+    resting, below, queue = {}, {}, [key]
+    for d in sorted(decisions.values(), key=lambda x: (x.status not in ("accepted", "proposed"), x.id)):
+        for ref in d.get("depends-on"):
+            resting.setdefault(ref, []).append(d.id)
+
+    def versions(name):
+        """A decision and those it replaced. A link to an old version still counts."""
+        found = [name]
+        for x in found:
+            found += [y for y in (decisions[x].get("supersedes") if x in decisions else []) if y not in found]
+        return found
+
+    seen = set(versions(key))
+    for name in queue:
+        for d in (d for x in versions(name) for d in resting.get(x, [])):
+            if d not in seen:
+                seen.add(d)
+                below.setdefault(name, []).append(d)
+                queue.append(d)
+
+    def lines(name, depth):
+        under = [x for d in below.get(name, []) for x in lines(d, depth + 1)]
+        d = decisions[name]
+        if d.status not in ("accepted", "proposed") and depth and not under:
+            return []
+        mark = "" if d.status == "accepted" else ", proposed" if d.status == "proposed" else ", not in force"
+        return [(depth, d.status, f"{'  ' * depth}{d.title} ({name}{mark})"), *under]
+
+    found = lines(key, 0)
+    steps = [depth for depth, status, _ in found[1:] if status in ("accepted", "proposed")]
+    if steps:
+        near = steps.count(1)
+        report.notes.append(f"to review if it changes: {near} that rest on it directly, {len(steps) - near} through another decision")
+    else:
+        report.notes.append("no decision names it under depends-on. A link that nobody wrote down does not show here")
+    for d in decisions.values():
+        cited = {x[0] for x in ID.finditer(f"{d.meta} {d.body}")}
+        if d.status in ("accepted", "proposed") and key in cited and d.id not in seen and key not in d.get("supersedes"):
+            report.notes.append(f"{d.id} mentions it but does not name it under depends-on. Add it there if it rests on it")
+    past = (FOLDER, EVIDENCE, "docs/archive", config.get("archive") or FOLDER, *(x.rstrip("/") for x in config.get("history") or []))
+    files = git(root, "grep", "--no-index", "--exclude-standard", "-lIzwF", key).stdout.split("\0")
+    files = sorted(x for x in files if x and not any(x == y or x.startswith(f"{y}/") for y in past))
+    if files:
+        report.notes.append(f"also cited in: {', '.join(files)}")
+    return report, [text for _, _, text in found]
+
+
 def init(root, language):
     """Set up a repository. Never overwrites a file: on a conflict it stops before it writes anything."""
     source, root = Path(__file__).resolve().parent, root.resolve()
@@ -808,14 +862,20 @@ def add_to(path, text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("init", "build", "check"))
+    parser.add_argument("command", choices=("init", "build", "check", "impact"))
+    parser.add_argument("id", nargs="?", help="the decision to look at, for impact")
     parser.add_argument("--base", help="branch or commit to compare with, such as main")
     parser.add_argument("--lang", choices=tuple(TEXT), default="en", help="language of the records that init sets up (default: en)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="repository root (default: current folder)")
     parser.add_argument("--version", action="version", version=f"tabulex {VERSION}")
     args = parser.parse_args()
+    if (args.command == "impact") != bool(args.id):
+        parser.error("impact needs the id of a decision" if args.command == "impact" else f"{args.command} takes no id")
     if args.command == "init":
         report = init(args.root, args.lang)
+    elif args.command == "impact":
+        report, found = impact(args.root, args.id)
+        print("\n".join(found))
     else:
         report = build(args.root) if args.command == "build" else check(args.root, args.base)
     for label, items in (("BLOCK", report.errors), ("WARN", report.warnings), ("NOTE", report.notes)):

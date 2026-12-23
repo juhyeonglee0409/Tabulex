@@ -24,3 +24,19 @@ Applies to: New albums
 - Skip the week if no album is ready.
 
 Source: [DL_ALBUM_SCHEDULE_20260410_003](DL_ALBUM_SCHEDULE_20260410_003.md)
+
+### When photos are due
+
+Applies to: Photos for the weekly album
+
+- Members send their photos by Friday at 20:00.
+
+Source: [DL_PHOTO_DEADLINE_20260412_005](DL_PHOTO_DEADLINE_20260412_005.md)
+
+### How photos are chosen
+
+Applies to: Choosing photos for the weekly album
+
+- The editor chooses the photos on Saturday, at most five per member.
+
+Source: [DL_PHOTO_CHOICE_20260412_006](DL_PHOTO_CHOICE_20260412_006.md)
