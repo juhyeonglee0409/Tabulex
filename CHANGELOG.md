@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.5.2
+
+The rules are the same, in half the length. `RULES.md` went from 434 lines to 213, because it no longer repeats what other documents say.
+
+**Changed**
+
+- How to write, change and look up a decision is now only in the [recording guide](template/docs/decisions/README.md), the file that every project copies. The guide now also has what used to be only in `RULES.md`: how to phrase a rule, what to do when a decision is split, merged or changed in part, and what may still be edited. An agent that writes a decision reads the guide, not the rules.
+- The status page sample is only in the [example](example/docs/STATUS.md).
+- The comparison with standard ADRs is gone. The [README](README.md) names the same problems.
+
+**Added**
+
+- The recording guide and the status page in Korean, in [`template-ko/`](template-ko/).
+
+**To update a copy**
+
+1. Replace `docs/decisions/README.md` with the new guide and add back what you wrote for your own project.
+2. Replace `tabulex.py`. Only its version number is different.
+
 ## 1.5.1
 
 The rules are the same. The tool closes ways around them.

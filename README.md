@@ -2,7 +2,7 @@
 
 Records that tell an AI agent which rules are in force and what is going on **now**.
 
-[Rules](RULES.md) · [한국어 규칙](RULES.ko.md) · [Example](example/) · [Changelog](CHANGELOG.md)
+[Rules](RULES.md) · [Recording guide](template/docs/decisions/README.md) · 한국어 [규칙](RULES.ko.md), [기록 안내서](template-ko/docs/decisions/README.md) · [Example](example/) · [Changelog](CHANGELOG.md)
 
 When several AI agents work on a project one after another, decisions go wrong in familiar ways:
 
@@ -62,7 +62,7 @@ The [example](example/) shows a status page next to it.
 
 You need Git, Python 3.9 or later and PyYAML.
 
-1. Copy [`tabulex.py`](tabulex.py) to `scripts/` in your repository, and the contents of [`template/`](template/) to its root.
+1. Copy [`tabulex.py`](tabulex.py) to `scripts/` in your repository, and the contents of [`template/`](template/) to its root. To keep records in Korean, copy [`template-ko/`](template-ko/) over it, and set `language: ko` and `owner: 사용자` in `docs/decisions/config.yml`.
 2. Edit `docs/decisions/config.yml`: name your areas and list the documents that contain rules.
 3. Fill in `docs/STATUS.md`. The owner says which state the project is in, and you write it with today's date:
 
@@ -112,7 +112,7 @@ docs/decisions/DL_ORIGINALS_20260302_001.md:31:| Compress videos until GitHub ac
 docs/decisions/DL_ORIGINALS_20260302_001.md:33:Output: `docs/evidence/DL_ORIGINALS_20260302_001/compress-and-push.txt`
 ```
 
-This keeps one failed test from turning into a ban, and lets anyone check the reason later. See [Why something was not used](RULES.md#why-something-was-not-used).
+This keeps one failed test from turning into a ban, and lets anyone check the reason later. The [recording guide](template/docs/decisions/README.md#write-down-what-was-not-used) says how to write it down.
 
 ## What the checker does
 
@@ -142,7 +142,7 @@ It does not understand sentences. It cannot tell that a guide states an old rule
 
 ## Status
 
-Version 1.5.1 ([changes](CHANGELOG.md)). The decision files have been set up in three real projects, and the status page in two. Evidence folders and the state of the project have not been used in real work yet.
+Version 1.5.2 ([changes](CHANGELOG.md)). The decision files have been set up in four real projects, and the status page with the state of the project in three. Evidence folders have not been used in real work yet, and nothing here has been used for a long time.
 
 ## License
 

@@ -933,24 +933,45 @@ class ThisRepository(unittest.TestCase):
             self.assertIn(f"waiting for a decision: {key}", result.stdout)
             self.assertIn("0 warnings", result.stdout)
 
+    def test_korean_template_works_as_the_readme_says(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ("template", "template-ko"):
+                shutil.copytree(ROOT / name, root, dirs_exist_ok=True)
+            (root / "README.md").write_text("# 내 프로젝트\n", encoding="utf-8")
+            config = root / "docs/decisions/config.yml"
+            text = config.read_text(encoding="utf-8")
+            for old, new in (("language: en", "language: ko"), ("owner: Owner", "owner: 사용자"), ("  - Product\n", "  - 작업 방식\n")):
+                self.assertIn(old, text)
+                text = text.replace(old, new)
+            config.write_text(text, encoding="utf-8")
+            page = root / "docs/STATUS.md"
+            self.assertIn("\n상태: 확인 필요\n", page.read_text(encoding="utf-8"))
+            page.write_text(page.read_text(encoding="utf-8").replace("상태: 확인 필요\n", f"상태: 진행 중 ({TODAY} 확인)\n"), encoding="utf-8")
+            sample = re.search(r"```markdown\n(---\n.*?)```", (root / "docs/decisions/README.md").read_text(encoding="utf-8"), re.S)[1]
+            sample = sample.replace("status: proposed", "status: accepted").replace('확정 원문: "..."', '확정 원문: "그렇게 하자"')
+            (root / "docs/decisions/DL_EXAMPLE_TOPIC_20260101_001.md").write_text(sample, encoding="utf-8")
+            for command in ("build", "check"):
+                result = self.run_tool(command, "--root", temp)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("1 decisions in force, 0 without", result.stdout)
+            self.assertIn("0 warnings", result.stdout)
+
     def test_samples_in_the_documents_are_valid(self):
-        for name in ("RULES.md", "RULES.ko.md", "README.md"):
+        for name in ("README.md", "template/docs/decisions/README.md", "template-ko/docs/decisions/README.md"):
             with self.subTest(name):
                 text = (ROOT / name).read_text(encoding="utf-8")
                 meta, body = tool.parse(re.search(r"```markdown\n(---\n.*?)```", text, re.S)[1])
                 self.assertEqual(tool.field_errors(meta, body, meta["id"], [meta["area"]], meta["decision-makers"]), [])
 
-    def test_status_page_sample_is_the_example(self):
-        sample = re.search(r"```markdown\n(# Status\n.*?)```", (ROOT / "RULES.md").read_text(encoding="utf-8"), re.S)[1]
-        self.assertEqual(sample, (ROOT / "example/docs/STATUS.md").read_text(encoding="utf-8"))
-
     def test_both_languages_have_the_same_shape(self):
-        shape = [re.findall(r"^(#+|\d+\.|\||-|```)(?= |\w|$)", (ROOT / x).read_text(encoding="utf-8"), re.M)
-                 for x in ("RULES.md", "RULES.ko.md")]
-        self.assertEqual(*shape)
+        for pair in (("RULES.md", "RULES.ko.md"), *((f"template/{x}", f"template-ko/{x}") for x in ("docs/STATUS.md", "docs/decisions/README.md"))):
+            with self.subTest(pair):
+                shape = [re.findall(r"^ *(#+|\d+\.|\||-|```)(?= |\w|$)", (ROOT / x).read_text(encoding="utf-8"), re.M) for x in pair]
+                self.assertEqual(*shape)
 
     def test_the_state_samples_are_understood(self):
-        for name in ("RULES.md", "RULES.ko.md", "README.md", "template/docs/STATUS.md"):
+        for name in ("RULES.md", "RULES.ko.md", "README.md", "template/docs/STATUS.md", "template-ko/docs/STATUS.md"):
             text = (ROOT / name).read_text(encoding="utf-8")
             samples = re.findall(r"^ *((?:State|상태): .*)$", text, re.M)
             self.assertTrue(samples, name)
@@ -958,10 +979,15 @@ class ThisRepository(unittest.TestCase):
                 self.assertTrue(tool.STATE.match(line), f"{name}: {line}")
 
     def test_links_between_files(self):
-        for path in [*ROOT.glob("*.md"), *(ROOT / "example").rglob("*.md"), *(ROOT / "template").rglob("*.md")]:
-            for link in re.findall(r"\]\((?!https?:|#)([^)#]+)", path.read_text(encoding="utf-8")):
-                generated = path.is_relative_to(ROOT / "template") and link == "CURRENT.md"
-                self.assertTrue(generated or (path.parent / link).exists(), f"{path.name}: {link}")
+        for path in [*ROOT.glob("*.md"), *(x for name in ("example", "template", "template-ko") for x in (ROOT / name).rglob("*.md"))]:
+            for link, title in re.findall(r"\]\((?!https?:)([^)#]*)#?([^)]*)\)", path.read_text(encoding="utf-8")):
+                if link == "CURRENT.md" and path.relative_to(ROOT).parts[0].startswith("template"):
+                    continue  # generated
+                target = path.parent / link if link else path
+                self.assertTrue(target.exists(), f"{path.name}: {link}")
+                if title:
+                    titles = re.findall(r"^#+ (.+)$", target.read_text(encoding="utf-8"), re.M)
+                    self.assertIn(title, [re.sub(r"[^\w\- ]", "", x.lower()).replace(" ", "-") for x in titles], f"{path.name}: {link}")
 
 
 if __name__ == "__main__":

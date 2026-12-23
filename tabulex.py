@@ -24,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 FOLDER = "docs/decisions"
 INACTIVE = "docs/decisions/inactive"  # proposals and decisions that lost their force
 EVIDENCE = "docs/evidence"  # raw output that a decision rests on, in one folder per decision
