@@ -183,7 +183,7 @@ It does not understand sentences. It cannot tell that a guide states an old rule
 
 ## Status
 
-Version 1.7.1 ([changes](CHANGELOG.md)). The decision files have been set up in four real projects, and the status page with the state of the project in three. Evidence folders have not been used in real work yet, and nothing here has been used for a long time.
+Version 1.7.2 ([changes](CHANGELOG.md)). The decision files have been set up in four real projects, and the status page with the state of the project in three. Evidence folders have not been used in real work yet, and nothing here has been used for a long time.
 
 The [extended form](#studies-and-releases) follows the record system of a larger project. About 400 of its records fit into this form in a trial, but nobody has worked with it yet.
 

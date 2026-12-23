@@ -31,7 +31,7 @@ try:
 except ImportError:
     sys.exit("tabulex: PyYAML is missing. Install it: python3 -m pip install PyYAML")
 
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 HOME = "https://github.com/juhyeonglee0409/Tabulex"
 FOLDER = "docs/decisions"
 INACTIVE = "docs/decisions/inactive"  # proposals and decisions that lost their force
@@ -55,7 +55,7 @@ STUDY_FIELDS = ("id", "status", "date", "by", "holds-for")
 STUDY_OPTIONAL = ("expect", "findings", "evidence", "depends-on", "supersedes", "done-when")
 RELEASE_FIELDS = ("id", "status", "date", "by", "version", "where", "carries-out", "checks")
 RELEASE_OPTIONAL = ("evidence",)
-VERDICTS = ("supported", "failed", "unclear", "not measured", "observed")
+VERDICTS = ("supported", "failed", "unclear", "invalid", "not measured", "observed")
 CHECKED = ("passed", "failed", "not run", "not recorded")
 OPEN_CHECKS = CHECKED[2:]
 LIVE = ("accepted", "proposed", "planned", "done", "released")
@@ -68,7 +68,7 @@ NO_QUOTE = re.compile(r"no quote on record|원문 없음", re.I)
 COMMENT = re.compile(r"<!--.*?-->", re.S)  # a reader does not see it, so it proves nothing
 PLACEHOLDER = re.compile(r"(?:tbd|todo|fixme|미정|작성 예정)(?:\s*[:(].*)?", re.I | re.S)
 NOT_UTF8 = "not saved as UTF-8. Open it, check that the text is readable and save it as UTF-8"
-DROPPED = re.compile(r"^## (?:Why it was (?:dropped|rejected|stopped|rolled back)|(?:폐기|거절|중단|되돌린) 이유)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
+DROPPED = re.compile(r"^## (?:Why it (?:was (?:dropped|rejected|stopped|rolled back)|is invalid)|(?:폐기|거절|중단|되돌린|무효) 이유)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
 RULED_OUT = re.compile(r"^## (?:Ruled out|안 쓴 방법)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
 NOT_RECORDS = ("CURRENT.md", "README.md", "EXTENDED.md")
 SIGNPOSTS = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
@@ -451,10 +451,12 @@ def study_errors(meta, body, stem):
     if out:
         return out
     status, expect, findings = meta["status"], meta.get("expect") or [], meta.get("findings")
-    if status not in ("planned", "done", "stopped") and not SUPERSEDED.fullmatch(status):
+    if status not in ("planned", "done", "stopped", "invalid") and not SUPERSEDED.fullmatch(status):
         out.append(f"unknown status: {status}")
     if status == "stopped" and not dropped_because(body):
         out.append("stopped without a reason. Add '## Why it was stopped'")
+    if status == "invalid" and not dropped_because(body):
+        out.append("invalid without a reason. Add '## Why it is invalid'")
     if status == "planned":
         if not expect:
             out.append("a planned study says under expect what would count as an answer")
@@ -463,7 +465,7 @@ def study_errors(meta, body, stem):
     if findings is not None and not (isinstance(findings, list) and findings and all(
             isinstance(x, dict) and len(x) == 1 and all(k in VERDICTS and isinstance(v, str) and filled_in(v) for k, v in x.items()) for x in findings)):
         return out + [f"each finding is a line such as '- observed: What came out'. It starts with one of: {', '.join(VERDICTS)}"]
-    if status == "done" or SUPERSEDED.fullmatch(status):
+    if status in ("done", "invalid") or SUPERSEDED.fullmatch(status):
         out += [f"a finished study needs {x}" for x in ("findings", "evidence") if not meta.get(x)]
         judged = [plain(v) for x in findings or [] for k, v in x.items() if k != "observed"]
         out += [f"no finding answers this line under expect. Copy it word for word: {x}" for x in expect if plain(x) not in judged]
@@ -563,7 +565,7 @@ def missing_for(record, decisions, extra):
                 missing.append(f"{r.id}: " + ("no result yet" if r.status == "planned" else r.status))
             elif not any(d.status == "accepted" and r.id in d.get("depends-on") for d in decisions.values()):
                 missing.append(f"{r.id}: no decision in force rests on it. Record what follows from it, also if nothing changes")
-            notes.extend(f"{r.id}: {k}: {v}" for x in r.get("findings") for k, v in x.items() if k in ("unclear", "not measured"))
+            notes.extend(f"{r.id}: {k}: {v}" for x in r.get("findings") for k, v in x.items() if k in ("unclear", "invalid", "not measured"))
         elif r.status != "released":
             missing.append(f"{r.id}: {r.status}")
         else:
@@ -637,6 +639,9 @@ def compare_links(old, record, records, report):
     elif record.successors and not SUPERSEDED.fullmatch(str(old.get("status"))):
         news = [records[x] for x in record.successors if x in records]
         lost = left_out(record.meta, news, records) if news else []
+        lost += [f"pending-updates '{x}'" for x in record.get("pending-updates") if news and not any(x in d.get("pending-updates") for d in news)]
+        if news and record.meta.get("review-when") and not any(d.meta.get("review-when") for d in news):
+            lost.append(f"review-when '{record.meta['review-when']}'")
         if lost:
             report.warnings.append(f"{', '.join(x.id for x in news)}: replaces {record.id} without {', '.join(lost)}. "
                                    "Add what still applies, and tell the owner if a goal got smaller")
@@ -836,8 +841,8 @@ def check_guides(root, config, decisions, archive, report, extra):
             for ref in (x[0] for x in ANY_ID.finditer(line) if config["extended"] and not x[0].startswith("DL")):
                 if ref not in extra:
                     report.errors.append(f"{name}:{number}: cites an unknown study or release: {ref}")
-                elif extra[ref].successors:
-                    report.errors.append(f"{name}:{number}: cites a study that was replaced: {ref} ({extra[ref].status})")
+                elif extra[ref].successors or extra[ref].status == "invalid":
+                    report.errors.append(f"{name}:{number}: cites a study that no longer holds: {ref} ({extra[ref].status})")
             for ref in SHORT_ID.findall(line):
                 report.errors.append(f"{name}:{number}: use the full id instead of {ref}")
     check_other_files(root, config, guides, decisions, archive, report)
@@ -1145,7 +1150,7 @@ def impact(root, key):
         d = decisions[name]
         if d.status not in LIVE and depth and not under:
             return []
-        mark = "" if d.status in ("accepted", "done") else f", {d.status}" if d.status in LIVE else ", not in force"
+        mark = "" if d.status in ("accepted", "done") else f", {d.status}" if d.status in (*LIVE, "stopped", "invalid") else ", not in force"
         return [(depth, d.status, f"{'  ' * depth}{d.title} ({name}{mark})"), *under]
 
     found = lines(key, 0)

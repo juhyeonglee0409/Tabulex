@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.7.2
+
+**Changed for every project**
+
+- `check --base` also warns when a new decision replaces an old one and leaves out its `pending-updates` or its condition under `review-when`.
+
+**Added to the extended form**
+
+- The verdict `invalid`, for a line that the test could not answer because something in the test was wrong. `failed` means that the test worked and the answer was no.
+- The status `invalid`, for a finished study that turns out to be wrong before there is a new one. The findings stay as they were. `check` lists every decision that rests on it.
+
+**To update a copy**
+
+As for 1.7.1.
+
 ## 1.7.1
 
 A review found cases in which the tool said that all was well when it was not.

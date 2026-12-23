@@ -48,13 +48,15 @@ Ten members looked at the same twelve prints. Nine called them sharp. Nobody had
 | `supported` | the line under `expect` came true |
 | `failed` | it did not |
 | `unclear` | the result does not settle it |
+| `invalid` | something in the test was wrong, so it cannot answer the question |
 | `not measured` | you did not get to it. Never leave the line out |
 | `observed` | you noticed it along the way. Also use this for everything if there was no plan |
 
 - **A study states facts. It is not a rule.** `failed` forbids nothing until the owner decides so.
 - **`expect` is not written afterwards.** If you looked first, leave it out and use `observed`.
 - **`evidence` says where the output is:** a path in this repository, or in words where it is kept. Never put secrets or personal data in the repository.
-- If a study turns out to be wrong, write a new one with the old ID under `supersedes`, and set the old status to `superseded by <new ID>`. If you give up on one, set `stopped` and add `## Why it was stopped`.
+- If a finished study turns out to be wrong, set `invalid`, add `## Why it is invalid` and leave the findings as they are. `check` then lists the decisions to look at again. Once there is a new study, put the old ID under its `supersedes` and set the old status to `superseded by <new ID>`.
+- If you give up on a study before it is done, set `stopped` and add `## Why it was stopped`.
 
 ## Release
 
@@ -146,9 +148,9 @@ impact: 0 blocked, 0 warnings
 | Blocks | Warns or notes |
 | --- | --- |
 | A finished study without findings or evidence, or with a line of `expect` that has no verdict or two | A result whose plan is in no earlier commit, or that departs from it |
-| `supported` or `failed` for something that was not under `expect` | A decision that rests on a study without a result, or on one that was replaced |
+| `supported` or `failed` for something that was not under `expect` | A decision that rests on a study without a result, or on one that is invalid or was replaced |
 | A finished study or a release that was rewritten or deleted | A release that went out although a check failed, or with a decision that the owner has not settled |
-| Something stopped or rolled back without a reason | Studies waiting for a result, and studies that no record rests on |
+| Something stopped, invalid or rolled back without a reason | Studies waiting for a result, and studies that no record rests on |
 | | Links and goals that were removed, or not taken over by a new record |
 | Links to records that do not exist | Decisions that are in no release yet, and goals that are not finished |
 

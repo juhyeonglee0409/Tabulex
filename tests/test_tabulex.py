@@ -804,6 +804,19 @@ class Impact(Case):
         self.commit()
         self.assertEqual(self.clean(base="HEAD").warnings, [])  # said once
 
+    def test_a_new_decision_takes_over_what_is_still_open(self):
+        old = "review-when: The lease ends\npending-updates:\n  - The other repository\n"
+        self.add(A, extra=old)
+        self.check()
+        self.commit()
+        self.add(A, extra="review-when: The lease ends\n")
+        self.assertEqual(self.clean(base="HEAD").warnings, [])  # the update was made
+        self.add(A, status=f"superseded by {B}", extra=old)
+        self.add(B, scope="Other", extra=f"supersedes:\n  - {A}\n")
+        self.warned(f"{B}: replaces {A} without pending-updates 'The other repository', review-when 'The lease ends'", base="HEAD")
+        self.add(B, scope="Other", extra=f"supersedes:\n  - {A}\nreview-when: The new lease ends\npending-updates:\n  - The other repository\n")
+        self.assertEqual([x for x in self.clean(base="HEAD").warnings if "replaces" in x], [])
+
     def test_survives_a_cycle_and_refuses_an_unknown_id(self):
         self.add(A, extra=f"depends-on:\n  - {B}\n")
         self.add(B, extra=f"depends-on:\n  - {A}\n")
@@ -872,6 +885,7 @@ class Extended(Case):
             ("evidence that is not there", {"evidence": ("docs/none.txt",)}),
             ("stopped without a reason", {"status": "stopped", "findings": ()}),
             ("unknown status", {"status": "accepted"}),
+            ("invalid without a reason", {"status": "invalid"}),
             ("has no findings yet", {"status": "planned"}),
             ("what would count", {"status": "planned", "findings": (), "expect": ()}),
             ("unknown field", {"extra": "rule: x\n"}),
@@ -881,7 +895,7 @@ class Extended(Case):
             with self.subTest(words):
                 self.study(**kwargs)
                 self.blocked(words)
-        for findings in ((("failed", "It works"),), (("unclear", "It works"),), (("not measured", "It works"), ("observed", "Else"))):
+        for findings in ((("failed", "It works"),), (("unclear", "It works"),), (("invalid", "It works"),), (("not measured", "It works"), ("observed", "Else"))):
             self.study(findings=findings)
             self.clean()
         self.study(status="stopped", findings=(), body="\n## Why it was stopped\n\nToo slow\n")
@@ -908,7 +922,7 @@ class Extended(Case):
         self.study(status=f"superseded by {self.OTHER}")
         self.warned("Review this decision")
         self.write("guide.md", f"# Guide\n\n## 9. History\n\n## Now\n\n{self.STUDY}\n")
-        self.blocked("study that was replaced")
+        self.blocked("study that no longer holds")
 
     def test_a_release_may_carry_a_decision_that_was_replaced_later(self):
         self.add(A, status=f"superseded by {B}")
@@ -1034,6 +1048,28 @@ class Extended(Case):
         path = self.root / f"docs/research/{self.STUDY}.md"
         path.write_text(path.read_text(encoding="utf-8").replace("holds-for: Here", "holds-for: Everywhere"), encoding="utf-8")
         self.warned("holds-for is not what the plan said: Here", base="HEAD")
+
+    def test_a_finished_study_turns_out_to_be_invalid(self):
+        why = "\n## Why it is invalid\n\nThe prints were mixed up\n"
+        self.study()
+        self.rests()
+        self.check()
+        self.commit()
+        self.study(status="invalid", body=why)
+        warnings = self.clean(base="HEAD").warnings
+        self.assertEqual(warnings, [f"{A}: depends on {self.STUDY}, which is invalid. Review this decision"])
+        self.assertEqual(tool.impact(self.root, self.STUDY)[1][0], f"Title of {self.STUDY} ({self.STUDY}, invalid)")
+        self.assertIn(f"{self.STUDY}: invalid", tool.done(self.root, self.STUDY).errors)
+        self.write("guide.md", f"# Guide\n\n## 9. History\n\n## Now\n\n{self.STUDY}\n")
+        self.blocked("study that no longer holds")
+        self.write("guide.md", "# Guide\n\n## 9. History\n")
+        self.commit()
+        self.study()
+        self.blocked("went from invalid to done", base="HEAD")
+        self.study(self.OTHER, extra=f"supersedes:\n  - {self.STUDY}\n")
+        self.study(status=f"superseded by {self.OTHER}", body=why)
+        self.rests(on=self.OTHER)
+        self.clean(base="HEAD")
 
     def test_a_study_that_loses_its_link(self):
         third = "RS_T_20260103_003"
