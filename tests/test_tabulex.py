@@ -147,6 +147,82 @@ class Records(Case):
                 self.add(A, quote=quote)
                 self.clean()
 
+    def test_a_word_that_stands_for_nothing_is_not_a_quote(self):
+        for text in ("TBD", "todo", "TODO: ask", "FIXME", "?", "???", "미정", "작성 예정"):
+            with self.subTest(text):
+                self.add(A, quote=f'Owner\'s words: "{text}"\n')
+                self.blocked("no line with the owner's words")
+        for text in ("네", "Yes?", "TODO lists go in the status page", "미정인 건 비워 둬"):
+            with self.subTest(text):
+                self.add(A, quote=f'Owner\'s words: "{text}"\n')
+                self.clean()
+
+    def test_a_reader_cannot_see_a_comment(self):
+        for quote in ('<!-- Owner\'s words: "Do it." -->\n', "<!--\nNo quote on record\n-->\n", "Owner's words: <!-- copy them here -->\n",
+                      "Owner's words: <!-- copy them here -->\nThe site was slow.\n", "Owner's words: <!-- x -->\n\nThe site was slow.\n"):
+            with self.subTest(quote):
+                self.add(A, quote=quote)
+                self.blocked("no line with the owner's words")
+        self.write(f"docs/decisions/{A}.md", record(A).replace("\nReason\n", "\n<!-- Reason -->\n").replace(QUOTE, ""))
+        self.blocked("no reason under")
+        self.add(A, quote=f"<!-- Ask again? -->\n{QUOTE}")
+        self.clean()
+
+    def test_a_quote_further_down_is_marked_as_one(self):
+        self.add(A, quote="Owner's words:\n\nThe site was slow.\n")
+        self.blocked("no line with the owner's words")
+        for quote in ("Owner's words:\n> Yes\n", "Owner's words:\n\n> Yes\n", "Owner's words:\n\n“Yes”\n", "Owner's words:\n\n- \"Yes\"\n", "Owner's words (two messages):\n\n1. \"Yes\"\n2. \"Go\"\n", "확정 원문:\n\n「그래」\n"):
+            with self.subTest(quote):
+                self.add(A, quote=quote)
+                self.clean()
+
+    def test_a_reason_is_filled_in(self):
+        for text in ("TBD", "...", "<!-- why -->"):
+            with self.subTest(text):
+                self.add(A, status="deprecated", body=f"\n## Why it was dropped\n\n{text}\n")
+                self.blocked("dropped without a reason")
+                self.write(f"docs/decisions/{A}.md", record(A).replace("\nReason\n", f"\n{text}\n").replace(QUOTE, ""))
+                self.blocked("no reason under")
+
+    def test_a_date_in_the_future(self):
+        def key(days):
+            return f"DL_F_{date.today() + timedelta(days):%Y%m%d}_001"
+        self.add(key(1))  # already tomorrow for the owner, still today for a server on UTC
+        self.clean()
+        (self.root / f"docs/decisions/{key(1)}.md").unlink()
+        self.add(key(2))
+        self.blocked("date is in the future")
+        (self.root / f"docs/decisions/{key(2)}.md").unlink()
+        self.add(A, extra=f"recorded: {date.today() + timedelta(2)}\n")
+        self.blocked("recorded is in the future")
+        self.add(A, extra="review-when: 2999-01-01\n")
+        self.clean()
+
+    def test_a_file_that_is_not_utf_8_is_named(self):
+        self.add(A)
+        self.add(B, scope="Other")
+        for name in (f"docs/decisions/{A}.md", "guide.md", "docs/archive/LOG.md"):
+            with self.subTest(name):
+                good = (self.root / name).read_bytes()
+                (self.root / name).write_bytes(good + "한국어\n".encode("cp949"))
+                self.blocked(f"{Path(name).name if A in name else name}: not saved as UTF-8")
+                (self.root / name).write_bytes(good)
+        self.clean()
+        self.write("docs/decisions/config.yml", CONFIG)
+        (self.root / "docs/decisions/config.yml").write_bytes(CONFIG.encode() + "# 한국어\n".encode("cp949"))
+        with self.assertRaisesRegex(SystemExit, "config.yml: not saved as UTF-8"):
+            tool.check(self.root)
+
+    def test_a_byte_order_mark_is_fine(self):
+        self.add(A)
+        for name in (f"docs/decisions/{A}.md", "docs/decisions/config.yml", "guide.md", "docs/archive/LOG.md"):
+            path = self.root / name
+            path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+        self.assertEqual(self.clean().warnings, [])
+        self.commit()
+        self.add(A, rules=("Rewritten",))
+        self.blocked("rewritten (rule)", base="main")
+
     def test_only_the_exact_name_is_the_owner(self):
         for by, owner in (("Owner", True), ("owner", True), ("Claude, Owner", True), ("Claude (Owner not asked)", False),
                           ("product-owner bot", False), ("Claude", False)):
@@ -513,6 +589,30 @@ class Status(Case):
                 self.page("", state)
                 self.blocked("the state needs the day")
 
+    def test_the_state_was_not_confirmed_in_the_future(self):
+        for days in (0, 1):
+            self.page("", f"State: active (confirmed {date.today() + timedelta(days)})\n")
+            self.assertEqual(self.clean().warnings, [])
+        for state in ("active", "slow", "stopped"):
+            with self.subTest(state):
+                self.page("", f"State: {state} (confirmed {date.today() + timedelta(2)}, {A})\n")
+                self.blocked("the owner cannot have confirmed the state in the future")
+
+    def test_a_state_in_a_comment_does_not_count(self):
+        self.page("", f"<!--\n{STATE}-->\n")
+        self.blocked("does not say above the first ## heading whether the project is still running")
+
+    def test_a_state_after_a_byte_order_mark(self):
+        (self.root / "MASTER_CONTEXT.md").write_bytes(b"\xef\xbb\xbf" + STATE.encode())
+        self.assertEqual(self.clean().warnings, [])
+
+    def test_a_page_that_is_not_utf_8_is_named_once(self):
+        self.page("")
+        (self.root / "MASTER_CONTEXT.md").write_bytes("상태: 진행 중\n".encode("cp949"))
+        errors = self.check().errors
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("MASTER_CONTEXT.md: not saved as UTF-8", errors[0])
+
     def test_a_page_may_have_text_around_the_state(self):
         for state in (f"# Status\n\nA website.\n\n{STATE}", f"State: slow (confirmed {TODAY}). No deadlines\n",
                       f"상태: 진행 중 ({TODAY} 확인)\n", f"상태: 천천히 ({TODAY} 확인). 마감 없음\n"):
@@ -728,6 +828,27 @@ class History(Case):
                          [f"{A}: dropped without a replacement. Make sure the owner decided this"])
         self.add(A, status="rejected", body="\n## Why it was rejected\n\nReason\n")
         self.blocked("cannot become rejected", base="main")
+
+    def test_a_decision_that_lost_its_force_does_not_get_it_back(self):
+        dropped, rejected = "\n## Why it was dropped\n\nReason\n", "\n## Why it was rejected\n\nReason\n"
+        self.add(A, status="deprecated", body=dropped)
+        self.add(B, status="rejected", body=rejected)
+        self.add(C, status=f"superseded by {A}")
+        self.commit()
+        self.add(A, body=dropped)
+        self.blocked(f"{A}.md: a decision that was deprecated is in force again", base="main")
+        self.add(A, status="deprecated", body=dropped)
+        self.add(B, body=rejected)
+        self.blocked(f"{B}.md: a decision that was rejected is in force again", base="main")
+        self.add(B, status="rejected", body=rejected)
+        self.add(C)
+        self.blocked(f"{C}.md: a decision that was superseded by {A} is in force again", base="main")
+
+    def test_a_status_that_was_never_valid_may_be_corrected(self):
+        self.write(f"docs/decisions/{A}.md", record(A, status="active"))
+        self.commit()
+        self.add(A)
+        self.clean(base="main")
 
     def test_hidden_and_moved_rules_are_reported(self):
         self.write("docs/decisions/config.yml", CONFIG.replace("  - Work\n", "  - Work\n  - Play\n"))

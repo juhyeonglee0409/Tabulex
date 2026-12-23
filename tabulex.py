@@ -19,12 +19,12 @@ import subprocess
 import sys
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import yaml
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 FOLDER = "docs/decisions"
 INACTIVE = "docs/decisions/inactive"  # proposals and decisions that lost their force
 EVIDENCE = "docs/evidence"  # raw output that a decision rests on, in one folder per decision
@@ -38,8 +38,12 @@ OPTIONAL = ("recorded", "proposed-by", "review-when", "enforced-by") + LISTS[1:]
 FROZEN = ("date", "decision-makers", "scope", "rule", "supersedes", "migrated-from")
 CONTEXT = "## Context and Problem Statement"
 CARRY_OVER = "(?:carry-over|항목별 처리)"
-QUOTE = re.compile(r"(?:owner['’]s words|확정 원문)[^\n:]*:\s*(\S.*?)(?=\n\s*\n|\Z)", re.I | re.S)
+# The words stand on the same line, or further down after ">" or a quotation mark.
+QUOTE = re.compile(r"""(?:owner['’]s words|확정 원문)[^\n:]*:(?:[ \t]*|\s*(?=>|[-*_\d. ]*["'“‘「«]))(\S.*?)(?=\n\s*\n|\Z)""", re.I | re.S)
 NO_QUOTE = re.compile(r"no quote on record|원문 없음", re.I)
+COMMENT = re.compile(r"<!--.*?-->", re.S)  # a reader does not see it, so it proves nothing
+PLACEHOLDER = re.compile(r"(?:tbd|todo|fixme|미정|작성 예정)(?:\s*[:(].*)?", re.I | re.S)
+NOT_UTF8 = "not saved as UTF-8. Open it, check that the text is readable and save it as UTF-8"
 DROPPED = re.compile(r"^## (?:Why it was (?:dropped|rejected)|(?:폐기|거절) 이유)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
 RULED_OUT = re.compile(r"^## (?:Ruled out|안 쓴 방법)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
 NOT_RECORDS = ("CURRENT.md", "README.md")
@@ -133,13 +137,24 @@ class Report:
 
 
 def read(path):
-    return path.read_text(encoding="utf-8")
+    """The text of a file, with or without a byte order mark. For any other encoding, see is_utf8."""
+    return path.read_text(encoding="utf-8-sig", errors="replace")
+
+
+def is_utf8(path):
+    try:
+        path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
 
 
 def load_config(root):
     path = root / FOLDER / "config.yml"
     if not path.exists():
         raise SystemExit(f"tabulex: {path} not found. Run from the repository root or pass --root.")
+    if not is_utf8(path):
+        raise SystemExit(f"tabulex: {path}: {NOT_UTF8}")
     try:
         config = yaml.load(read(path), Loader) or {}
     except yaml.YAMLError as error:
@@ -167,13 +182,15 @@ def area_file(area):
 
 
 def parse(text):
+    """The fields and the body of a decision. Comments are left out of the body."""
+    text = text.lstrip("\ufeff")
     if not text.startswith("---\n") or "\n---\n" not in text:
         raise ValueError("no front matter between --- lines at the top")
     head, body = text[4:].split("\n---\n", 1)
     meta = yaml.load(head, Loader)
     if not isinstance(meta, dict):
         raise ValueError("cannot read the front matter")
-    return meta, body
+    return meta, COMMENT.sub("", body)
 
 
 def is_date(value):
@@ -181,6 +198,11 @@ def is_date(value):
         return date.fromisoformat(value).isoformat() == value
     except (TypeError, ValueError):
         return False
+
+
+def is_future(day):
+    """True from the day after tomorrow, because it can be tomorrow for the owner and still today where this runs."""
+    return date.fromisoformat(day) > date.today() + timedelta(days=1)
 
 
 def field_errors(meta, body, stem, areas, owner):
@@ -207,6 +229,7 @@ def field_errors(meta, body, stem, areas, owner):
         out.append(f"unknown status: {meta['status']}")
     bad_dates = [x for x in ("date", "recorded") if x in meta and not is_date(meta[x])]
     out += [f"{x} must be YYYY-MM-DD" for x in bad_dates]
+    out += [f"{x} is in the future: {meta[x]}" for x in ("date", "recorded") if x in meta and x not in bad_dates and is_future(meta[x])]
     if not bad_dates and meta.get("recorded", meta["date"]) < meta["date"]:
         out.append("recorded is earlier than date")
     if meta["area"] not in areas:
@@ -216,7 +239,7 @@ def field_errors(meta, body, stem, areas, owner):
     if not re.search(r"^# \S", body, re.M):
         out.append("no title")
     context = re.search(rf"^{re.escape(CONTEXT)}\n(.*?)(?=^## |\Z)", body, re.M | re.S)
-    if not context or not context[1].strip():
+    if not context or is_blank(context[1]):
         out.append(f"no reason under '{CONTEXT}'")
     if meta["status"] in ("accepted", "rejected") and settled_by(meta, owner) and not quoted(body) and not NO_QUOTE.search(body):
         out.append("no line with the owner's words. Add \"Owner's words: ...\" or \"No quote on record\"")
@@ -237,10 +260,18 @@ def settled_by(meta, owner):
     return owner.casefold() in (x.strip().casefold() for x in meta["decision-makers"].split(","))
 
 
+def bare(text):
+    return text.strip(" \t\n\"'“”‘’«»「」*_>.…?-")
+
+
+def is_blank(text):
+    """True for a text that says nothing, such as "..." or TBD."""
+    return not bare(text) or bool(PLACEHOLDER.fullmatch(bare(text)))
+
+
 def filled_in(text):
-    """False for a placeholder such as "..." or <what the owner said>."""
-    text = text.strip(" \t\n\"'“”‘’«»「」*_>.…-")
-    return bool(text) and not text.startswith(("<", "#"))
+    """False for a blank or a placeholder such as <what the owner said>."""
+    return not is_blank(text) and not bare(text).startswith(("<", "#"))
 
 
 def quoted(body):
@@ -249,7 +280,7 @@ def quoted(body):
 
 def dropped_because(body):
     found = DROPPED.search(body)
-    return found[1].strip() if found else ""
+    return bool(found) and not is_blank(found[1])
 
 
 def record_files(root):
@@ -260,6 +291,8 @@ def load(root, report):
     config, decisions = load_config(root), {}
     for path in record_files(root):
         try:
+            if not is_utf8(path):
+                raise ValueError(NOT_UTF8)
             meta, body = parse(read(path))
             problems = field_errors(meta, body, path.stem, config["areas"], config["owner"])
             if not problems and meta["id"] in decisions:
@@ -280,6 +313,8 @@ def archived_ids(root, config, report):
     if not path.exists():
         report.errors.append(f"config.yml: archive not found: {config['archive']}")
         return []
+    if not is_utf8(path):
+        report.errors.append(f"{config['archive']}: {NOT_UTF8}")
     return re.findall(r"^## (DL_\w+)", read(path), re.M)
 
 
@@ -428,6 +463,9 @@ def check_guides(root, config, decisions, archive, report):
         if not path.exists():
             report.errors.append(f"config.yml: file not found: {name}")
             continue
+        if not is_utf8(path):
+            report.errors.append(f"{name}: {NOT_UTF8}")
+            continue
         text = read(path)
         for title in history.get(name, []):
             if not re.search(rf"^##? {re.escape(title)}", text, re.M):
@@ -502,9 +540,9 @@ def check_status(root, config, report):
 def check_state(root, config, decisions, report):
     """Block a status page that does not say whether the project is still running. Warn when it is time to ask again."""
     name = config.get("status")
-    if not name or not (root / name).exists():
+    if not name or not (root / name).exists() or not is_utf8(root / name):
         return
-    text = read(root / name)
+    text = COMMENT.sub("", read(root / name))
     found = STATE.search(re.split(r"^## ", text, maxsplit=1, flags=re.M)[0])
     if not found:
         report.errors.append(f"{name}: does not say above the first ## heading whether the project is still running. "
@@ -518,6 +556,8 @@ def check_state(root, config, decisions, report):
     if not day or not is_date(day[0]):
         report.errors.append(f"{name}: the state needs the day on which the owner confirmed it, as YYYY-MM-DD in parentheses")
         return
+    if is_future(day[0]):
+        report.errors.append(f"{name}: the owner cannot have confirmed the state in the future: {day[0]}")
     if state == "stopped":
         if not any(x[0] in decisions and decisions[x[0]].status == "accepted" for x in ID.finditer(detail)):
             report.errors.append(f"{name}: the project is stopped, but no decision in force is named next to the date. Record who stopped it and why")
@@ -555,6 +595,9 @@ def compare(root, base, config, decisions, report):
             changed = [x for x in FROZEN if old.get(x) != new.meta.get(x)]
             if changed:
                 report.errors.append(f"{path.name}: a settled decision was rewritten ({', '.join(changed)}). Supersede it instead")
+            was = str(old.get("status"))
+            if new.status == "accepted" and (was in ("rejected", "deprecated") or SUPERSEDED.fullmatch(was)):
+                report.errors.append(f"{path.name}: a decision that was {was} is in force again. Put it back and write a new decision")
             if new.status == "proposed":
                 report.errors.append(f"{path.name}: a settled decision was turned back into a proposal")
             if old.get("status") == "accepted" and new.status == "rejected":

@@ -266,6 +266,7 @@ A reader should be able to act on `rule` alone. `CURRENT.md` shows `rule`, not t
 | Several decisions become one | List all old IDs under `supersedes` |
 | One decision becomes several | List all new IDs in the old status |
 | It is dropped without a replacement | Set `deprecated` and add `## Why it was dropped` |
+| Something dropped, rejected or replaced is wanted again | Write a new decision. The old one keeps its status |
 | A decision it depends on changes | Check whether this one still holds |
 | The owner is not ready to decide | Leave it `proposed` with `review-when`. The old decision stays in force |
 
@@ -335,15 +336,15 @@ The tool blocks only problems that have one right answer.
 
 | The tool blocks | The tool warns about | A reader must check |
 | --- | --- | --- |
-| Missing fields or reason | A new decision that the owner did not settle, or recorded later without their words | Old rules left in a guide without an ID |
-| A new decision by the owner without their words, or with an unfilled `"..."` | A decision dropped without a replacement | Decisions in force that contradict each other |
+| Missing fields or reason, or a date in the future | A new decision that the owner did not settle, or recorded later without their words | Old rules left in a guide without an ID |
+| A new decision by the owner without their words, or with a placeholder such as `"..."` or `TBD` | A decision dropped without a replacement | Decisions in force that contradict each other |
 | A decision dropped, rejected or ruled out without a reason | A dependency that is no longer in force | Readings that became stricter than the original |
-| Unknown or reused IDs, missing files | A review date that has come | Whether a moved decision still means the same |
+| Unknown or reused IDs, missing files, files not saved as UTF-8 | A review date that has come | Whether a moved decision still means the same |
 | Guides that cite a short ID or a decision not in force | Updates still pending | Whether each restriction has a reason and exceptions |
 | A proposal that replaces an accepted decision | Changes to the body of a settled decision | Whether `STATUS.md` is true and lists all open work |
 | One-sided or circular links | Documents that cite decisions but are not listed as guides | Whether a quote is genuine |
 | A carry-over table without a row for every old rule | A status page or a rules page over 4,000 characters | Whether a check under `enforced-by` really covers the rule |
-| Settled decisions rewritten or deleted | A status page more than 7 days behind the latest commit | Whether the evidence shows what the decision says |
+| Settled decisions rewritten, deleted, or put back in force after they lost it | A status page more than 7 days behind the latest commit | Whether the evidence shows what the decision says |
 | Generated pages out of date | Rules that are not on the pages because a tool checks them | |
 | Two decisions in force for one topic | A new decision with the same scope as another | |
 | A decision in the wrong folder, or a broken link to one | Any file that still cites a decision that lost its force | |

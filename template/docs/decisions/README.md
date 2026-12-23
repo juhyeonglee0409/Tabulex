@@ -46,6 +46,8 @@ Never rewrite an accepted decision. In one commit:
 
 To drop a decision without a replacement, set its status to `deprecated` and add a section `## Why it was dropped` with the reason and who decided it.
 
+If something that was dropped, rejected or replaced is wanted again, write a new decision. The old one keeps its status.
+
 ## Write down what was not used
 
 Do this if something was tested and dropped, or the owner turned it down with a reason. Skip ideas that nobody tried.

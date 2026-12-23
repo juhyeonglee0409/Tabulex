@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.5.1
+
+The rules are the same. The tool closes ways around them.
+
+**Stricter**
+
+- `check --base` blocks a decision that was dropped, rejected or replaced and is then set back to `accepted`. Write a new decision instead.
+- Dates in the future are blocked: `date`, `recorded` and the day on which the owner confirmed the state. A state with such a date was never asked about again. One day ahead is allowed, because it can be tomorrow for the owner and still today on a server.
+- Text inside `<!-- -->` no longer counts, since a reader does not see it. This applies to the owner's words, reasons, tables and the state.
+- `TBD`, `TODO`, `?` and the like are not the owner's words, a reason or a table entry. A reason of only `...` is not one either.
+- The owner's words are on the same line as `Owner's words:`, or below it after `>` or a quotation mark. An ordinary paragraph below an empty `Owner's words:` used to count.
+
+**Fixed**
+
+- A guide, status page or archive that was not saved as UTF-8 stopped the tool without a file name. The tool now names every such file.
+- Files with a byte order mark, which some Windows programs add, are read like any other.
+
+**To update a copy**
+
+1. Replace `tabulex.py`.
+2. Run `check` and fill in what it reports. If you cannot find the owner's words, write "No quote on record". Do not make them up.
+
 ## 1.5
 
 A status page listed the open work of a project that had been given up. An agent that read only that page recommended the work as urgent.

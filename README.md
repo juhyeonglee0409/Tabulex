@@ -142,7 +142,7 @@ It does not understand sentences. It cannot tell that a guide states an old rule
 
 ## Status
 
-Version 1.5 ([changes](CHANGELOG.md)). The decision files have been set up in three real projects, and the status page in two. Evidence folders and the state of the project have not been used in real work yet.
+Version 1.5.1 ([changes](CHANGELOG.md)). The decision files have been set up in three real projects, and the status page in two. Evidence folders and the state of the project have not been used in real work yet.
 
 ## License
 
