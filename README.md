@@ -10,12 +10,13 @@ When several AI agents work on a project one after another, decisions go wrong i
 - A decision changes, but a guide still states the old rule.
 - An agent's suggestion ends up recorded as the owner's decision.
 - The status document grows until nobody keeps it up to date.
+- An agent finds the to-do list of a project that was given up, and recommends it as urgent work.
 - Nobody remembers why something was not used, so an agent tries it again.
 
 Tabulex gives agents two short pages to read:
 
 - **`CURRENT.md`: what to follow.** It is generated from decision files, one per decision, and holds only the rules in force. Reasons and history stay in the decision files until someone needs them. When the page gets long, it splits by area, so that an agent reads only what its task needs.
-- **`STATUS.md`: what is going on.** It is written by hand and holds only open work. Finished items come out.
+- **`STATUS.md`: what is going on.** It is written by hand. It says whether the project is still running and holds only open work. Finished items come out.
 
 ## What it looks like
 
@@ -63,7 +64,14 @@ You need Git, Python 3.9 or later and PyYAML.
 
 1. Copy [`tabulex.py`](tabulex.py) to `scripts/` in your repository, and the contents of [`template/`](template/) to its root.
 2. Edit `docs/decisions/config.yml`: name your areas and list the documents that contain rules.
-3. Fill in `docs/STATUS.md`.
+3. Fill in `docs/STATUS.md`. The owner says which state the project is in, and you write it with today's date:
+
+   ```text
+   State: active (confirmed 2026-04-12)
+   ```
+
+   Use `slow` if nothing is due. `stopped` also needs a decision. See [Is the project still running?](RULES.md#is-the-project-still-running)
+
 4. Write your first decision. [`docs/decisions/README.md`](template/docs/decisions/README.md) has the format.
 5. Build and check:
 
@@ -76,7 +84,8 @@ You need Git, Python 3.9 or later and PyYAML.
 6. Add this to `AGENTS.md`:
 
    ```markdown
-   Before you start, read `docs/STATUS.md` (open work) and `docs/decisions/CURRENT.md` (rules in force), unless you already see them.
+   Before you start, read `docs/STATUS.md` (state of the project and open work) and `docs/decisions/CURRENT.md` (rules in force), unless you already see them.
+   Go by the state at the top of `docs/STATUS.md`. If it is `slow`, call nothing urgent. If it is `stopped`, start and recommend nothing unless the owner asks for it. If it is not confirmed, or `active` or `slow` and confirmed more than 30 days ago, ask the owner before you recommend work.
    A rule in `docs/decisions/inactive/` has no force.
    Before you try a new approach, or when asked why something was not used, search `docs/decisions/` and `docs/evidence/` for it.
    To add or change a rule, follow `docs/decisions/README.md`.
@@ -118,8 +127,9 @@ This keeps one failed test from turning into a ban, and lets anyone check the re
 - a decision that was dropped or rejected without a reason
 - saved evidence that was changed or deleted
 - a `CURRENT.md` that is out of date
+- a status page that does not say whether the project is still running
 
-It warns about things the owner should see, such as a new rule that an agent settled, a rule that was dropped, an old decision that is still cited somewhere, or a status page that fell behind. A rule that the owner did not settle also carries the name of whoever did on the rules page.
+It warns about things the owner should see, such as a new rule that an agent settled, a rule that was dropped, an old decision that is still cited somewhere, a status page that fell behind, or a project whose state the owner has not confirmed for 30 days. A rule that the owner did not settle also carries the name of whoever did on the rules page.
 
 `build` keeps proposals and replaced decisions in `docs/decisions/inactive/`. A plain search then shows in the path which rules have no force:
 
@@ -132,7 +142,7 @@ It does not understand sentences. It cannot tell that a guide states an old rule
 
 ## Status
 
-Version 1.4 ([changes](CHANGELOG.md)). The decision files have been tried on two real projects, and the status page on one. Evidence folders are new and have not been used in real work yet.
+Version 1.5 ([changes](CHANGELOG.md)). The decision files have been set up in three real projects, and the status page in two. Evidence folders and the state of the project have not been used in real work yet.
 
 ## License
 

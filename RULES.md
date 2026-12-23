@@ -1,4 +1,4 @@
-# Tabulex rules, version 1.4
+# Tabulex rules, version 1.5
 
 [한국어](RULES.ko.md)
 
@@ -9,7 +9,7 @@ The **owner** is the person who has the final say on the project.
 ## The short version
 
 1. **One decision, one file.** Files live in `docs/decisions/`.
-2. **Day to day, read two pages.** `CURRENT.md` holds the rules in force. It is generated, so never edit it by hand. `STATUS.md` holds the work that is still open.
+2. **Day to day, read two pages.** `CURRENT.md` holds the rules in force. It is generated, so never edit it by hand. `STATUS.md` says whether the project is still running and holds the work that is still open.
 3. **`rule` says only what to do now.** Exceptions and prohibitions go there too. The old way and the reasons go in the body.
 4. **The owner settles policy.** An agent's idea is `proposed` and has no force until it is accepted.
 5. **Never rewrite an accepted decision.** If the content changes, replace the whole decision with a new one.
@@ -26,7 +26,7 @@ Record something as a decision only if it keeps applying and the next agent woul
 | Decision | Standing rules, a choice between options, permissions and approvals | `docs/decisions/` |
 | Guide | Steps, commands, folder descriptions | Your existing docs |
 | Work record | Files changed, tasks finished, a choice that applied once | Commit message |
-| Current state | Work in progress, blockers, next steps | `docs/STATUS.md` |
+| Current state | Whether the project is still running, work in progress, blockers, next steps | `docs/STATUS.md` |
 | Evidence | Test output, logs, measurements | `docs/evidence/<ID>/`, or an existing document that the decision points to |
 
 - Write down what was not used, too, if it was tested and dropped or the owner turned it down. See [Why something was not used](#why-something-was-not-used).
@@ -38,7 +38,7 @@ Record something as a decision only if it keeps applying and the next agent woul
 ```text
 AGENTS.md                    signpost: says to read STATUS.md and CURRENT.md first
 CLAUDE.md                    loads the signpost and those two pages in Claude Code
-docs/STATUS.md               open work, written by hand
+docs/STATUS.md               state of the project and open work, written by hand
 docs/decisions/
   CURRENT.md                 rules in force, generated
   areas/                     rules by area, generated once CURRENT.md is split
@@ -103,6 +103,8 @@ To work, read `CURRENT.md` and the page of every area your task touches. If you 
 
 A website where a photo club publishes its albums.
 
+State: active (confirmed 2026-04-12)
+
 ## Now
 
 - Building the May album page (`docs/publishing.md`, step 2)
@@ -133,6 +135,30 @@ When an item is finished, move what is worth keeping:
 | A rule to follow from now on | A decision |
 | Something you learned | The document on that topic |
 | Nothing else | The commit message |
+
+### Is the project still running?
+
+A list of open work looks the same whether a project is busy or was given up long ago. So the page says which it is, in one line above the first `##` heading:
+
+```text
+State: active (confirmed 2026-04-12)
+State: slow (confirmed 2026-04-12). No deadlines
+State: stopped (confirmed 2026-06-01, `DL_PROJECT_STATE_20260601_005`)
+State: not confirmed
+```
+
+| State | Meaning | What an agent does |
+| --- | --- | --- |
+| `active` | The owner is working on it | Recommends the next work |
+| `slow` | It goes on, but nothing is due | Recommends work when asked, and calls nothing urgent |
+| `stopped` | The owner put it away or gave it up | Starts and recommends nothing. Does only what the owner asks for |
+| `not confirmed` | Nobody has asked the owner yet | Asks first |
+
+- **Only the owner sets the state.** Ask, and do not work it out from the commits. A stopped project gets commits too, for example when someone tidies its records.
+- **Write the day on which the owner confirmed it.** Projects often stop without anyone saying so. If an `active` or `slow` project was confirmed more than 30 days ago, ask again before you recommend work.
+- **Stopping is a decision.** Record why the owner stopped, what may still be done and which rules still apply, and name that decision in the line. When the project resumes, that decision loses its force and the line changes with it.
+- **Take a stopped project's work off the lists.** Move what is open under `## If it resumes`. Leave under `## Waiting` only what has to be done anyway, such as deleting customer data.
+- **If only a part has stopped,** keep the state of the project and record that part as a decision.
 
 ## Decision file format
 
@@ -321,6 +347,7 @@ The tool blocks only problems that have one right answer.
 | Generated pages out of date | Rules that are not on the pages because a tool checks them | |
 | Two decisions in force for one topic | A new decision with the same scope as another | |
 | A decision in the wrong folder, or a broken link to one | Any file that still cites a decision that lost its force | |
+| A status page without a state, or a stopped project without a decision in force | A state confirmed more than 30 days ago or never, or a stopped project that still lists work under "Now" or "Next" | Whether the owner really confirmed the state |
 | Evidence that was changed or deleted, that Git ignores, or that no decision names | | |
 
 - Compare with your main branch: `check --base main`. Only then can the tool see which rules were added, dropped, moved or rewritten. It lists them so that the owner can confirm them.
@@ -373,6 +400,7 @@ Write the change and its reason in [CHANGELOG.md](CHANGELOG.md), raise the versi
 | A folder for decisions that are not in force | A search shows an old rule as if it were current |
 | Pages that load at the start | An agent starts work without having read the rules |
 | A status page that holds only open work | Status documents grow until nobody keeps them up to date |
+| The state of the project, with the day the owner confirmed it | An agent takes the open work of a project that was given up for urgent work |
 | What was ruled out, when that holds, and the raw output | The same idea is tried again, or nobody can say why not |
 
 ### Left out on purpose
@@ -392,8 +420,9 @@ Write the change and its reason in [CHANGELOG.md](CHANGELOG.md), raise the versi
 - The tool cannot tell that something was tried and never written down. If a search finds nothing, that does not prove nobody tried it.
 - The tool compares topics and scopes as text. It misses two decisions on the same question that use different words.
 - Splitting shortens what an agent reads at once. A project with many rules still has many rules.
-- The 4,000 characters and the 7 days are rough choices, not measured values.
-- The decision files have been tried on two real projects, and the status page on one. Evidence folders are new in version 1.4 and have not been used in real work yet. None of this has been used for a long time.
+- The tool warns about an old confirmation only when someone runs it, and nobody runs it in a project that stopped. The agent has to look at the date itself.
+- The 4,000 characters, the 7 days and the 30 days are rough choices, not measured values.
+- The decision files have been set up in three real projects, and the status page in two. Evidence folders and the state of the project have not been used in real work yet. None of this has been used for a long time.
 
 ## Sources
 

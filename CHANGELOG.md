@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.5
+
+A status page listed the open work of a project that had been given up. An agent that read only that page recommended the work as urgent.
+
+**Stricter**
+
+- The status page says above its first `##` heading whether the project is `active`, `slow` or `stopped`, and on which day the owner confirmed it. Write `not confirmed` until the owner has answered. The tool blocks a page without this line.
+- A stopped project names the decision that stopped it.
+
+**Added**
+
+- What an agent does in each state, and a line for `AGENTS.md`.
+- The tool warns when the state was never confirmed or was last confirmed more than 30 days ago. The warning about a page that falls behind the commits cannot see a project that stopped, because such a project has no new commits.
+- It also warns when a stopped project still lists work under "Now" or "Next".
+
+**To update a copy**
+
+1. Replace `tabulex.py`.
+2. Ask the owner which state the project is in, and add the [state line](RULES.md#is-the-project-still-running) to the status page. If you cannot ask now, write `State: not confirmed`.
+3. Add the line that starts with "Go by the state" from the [README](README.md#set-it-up) to `AGENTS.md`.
+
 ## 1.4
 
 Tabulex could say what is in force, but not why something was not used.

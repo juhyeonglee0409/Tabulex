@@ -24,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 FOLDER = "docs/decisions"
 INACTIVE = "docs/decisions/inactive"  # proposals and decisions that lost their force
 EVIDENCE = "docs/evidence"  # raw output that a decision rests on, in one folder per decision
@@ -46,6 +46,10 @@ NOT_RECORDS = ("CURRENT.md", "README.md")
 SIGNPOSTS = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
 PAGE_LIMIT = 4_000  # characters in the status page and in each generated page
 STALE_DAYS = 7
+STATE_DAYS = 30  # after this, ask the owner again whether the project is still running
+STATES = {"진행 중": "active", "천천히": "slow", "중단": "stopped", "확인 필요": "not confirmed"}
+STATE = re.compile(rf"^(?:State|상태): *({'|'.join((*STATES, *STATES.values()))})\b(?: *\(([^)\n]*)\))?", re.M)
+OPEN_WORK = re.compile(r"^## (Now|Next|지금 하는 일|다음 (?:할 )?일)[ \t]*$", re.M)
 
 TEXT = {
     "en": {
@@ -57,6 +61,8 @@ TEXT = {
         "others": ("Other areas", "Before you start, read the page of every area your task touches."),
         "scope": "Applies to", "source": "Source", "review": "Review when", "owner": "Owner", "settled": "Settled by",
         "enforced": "Checked by a tool, so not repeated here",
+        "state": ("'State: active (confirmed YYYY-MM-DD)', with slow or stopped in place of active if the owner says so. "
+                  "If you cannot ask now, write 'State: not confirmed'"),
     },
     "ko": {
         "title": "현재 규칙",
@@ -67,6 +73,8 @@ TEXT = {
         "others": ("다른 분야", "작업과 관련된 분야의 파일을 모두 읽고 시작한다."),
         "scope": "적용 범위", "source": "근거", "review": "다시 볼 때", "owner": "사용자", "settled": "정한 사람",
         "enforced": "도구가 검사하므로 여기에 풀어 적지 않는다",
+        "state": ("'상태: 진행 중 (YYYY-MM-DD 확인)', with 천천히 or 중단 in place of 진행 중 if the owner says so. "
+                  "If you cannot ask now, write '상태: 확인 필요'"),
     },
 }
 
@@ -491,6 +499,36 @@ def check_status(root, config, report):
         report.warnings.append(f"{name}: not updated for {days} days while other work was committed. Check that it is still true")
 
 
+def check_state(root, config, decisions, report):
+    """Block a status page that does not say whether the project is still running. Warn when it is time to ask again."""
+    name = config.get("status")
+    if not name or not (root / name).exists():
+        return
+    text = read(root / name)
+    found = STATE.search(re.split(r"^## ", text, maxsplit=1, flags=re.M)[0])
+    if not found:
+        report.errors.append(f"{name}: does not say above the first ## heading whether the project is still running. "
+                             f"Ask the owner and write {TEXT[config.get('language') or 'en']['state']}")
+        return
+    state, detail = STATES.get(found[1], found[1]), found[2] or ""
+    if state == "not confirmed":
+        report.warnings.append(f"{name}: the owner has not confirmed whether the project is still running. Ask before you recommend work")
+        return
+    day = re.search(r"\d{4}-\d\d-\d\d", detail)
+    if not day or not is_date(day[0]):
+        report.errors.append(f"{name}: the state needs the day on which the owner confirmed it, as YYYY-MM-DD in parentheses")
+        return
+    if state == "stopped":
+        if not any(x[0] in decisions and decisions[x[0]].status == "accepted" for x in ID.finditer(detail)):
+            report.errors.append(f"{name}: the project is stopped, but no decision in force is named next to the date. Record who stopped it and why")
+        for title in OPEN_WORK.findall(text):
+            report.warnings.append(f"{name}: the project is stopped, but '## {title}' still lists work. Move what is open under a heading such as '## If it resumes'")
+        return
+    days = (date.today() - date.fromisoformat(day[0])).days
+    if days > STATE_DAYS:
+        report.warnings.append(f"{name}: the owner last confirmed the state of the project {days} days ago. Ask whether it still holds")
+
+
 def compare(root, base, config, decisions, report):
     """Compare with the decisions at base: which are new, replaced, dropped, rewritten or deleted."""
     fork = git(root, "merge-base", base, "HEAD").stdout.strip() or base
@@ -637,6 +675,7 @@ def check(root, base=None):
     check_evidence(root, decisions, report)
     check_guides(root, config, decisions, archive, report)
     check_status(root, config, report)
+    check_state(root, config, decisions, report)
     if base:
         compare(root, base, config, decisions, report)
     else:

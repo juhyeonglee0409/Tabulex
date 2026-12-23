@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,8 @@ OLD = "DL_OLD_20250101_001"
 CONFIG = "archive: docs/archive/LOG.md\nareas:\n  - Work\nguides:\n  - guide.md\nhistory-sections:\n  guide.md:\n    - \"9.\"\n"
 
 
+TODAY = date.today().isoformat()
+STATE = f"State: active (confirmed {TODAY})\n"
 QUOTE = 'Owner\'s words: "Do it."\n'
 
 
@@ -463,8 +466,11 @@ class Status(Case):
     def setUp(self):
         super().setUp()
         self.write("docs/decisions/config.yml", CONFIG + "status: MASTER_CONTEXT.md\n")
-        self.write("MASTER_CONTEXT.md", "# Status\n\n## Now\n\n- Work\n")
+        self.page("## Now\n\n- Work\n")
         self.add(A)
+
+    def page(self, text, state=STATE):
+        self.write("MASTER_CONTEXT.md", state + text)
 
     def test_missing_page(self):
         self.assertEqual(self.clean().warnings, [])
@@ -473,15 +479,15 @@ class Status(Case):
 
     def test_it_may_cite_proposals_but_not_old_rules(self):
         self.add(B, status="proposed")
-        self.write("MASTER_CONTEXT.md", f"- Owner: {B}\n- {A}\n")
+        self.page(f"- Owner: {B}\n- {A}\n")
         self.assertEqual(self.clean().warnings, [])
         self.add(A, status="deprecated", body="\n## Why it was dropped\n\nReason\n")
-        self.blocked("MASTER_CONTEXT.md:2: cites a decision that is not in force")
+        self.blocked("MASTER_CONTEXT.md:3: cites a decision that is not in force")
 
     def test_long_page(self):
-        self.write("MASTER_CONTEXT.md", "가" * tool.PAGE_LIMIT)
+        self.page("가" * (tool.PAGE_LIMIT - len(STATE)))
         self.assertEqual(self.clean().warnings, [])
-        self.write("MASTER_CONTEXT.md", "가" * (tool.PAGE_LIMIT + 1))
+        self.page("가" * (tool.PAGE_LIMIT - len(STATE) + 1))
         self.warned("Take out finished work")
 
     def test_left_behind(self):
@@ -492,10 +498,65 @@ class Status(Case):
         self.write("work.txt", "2")
         self.commit(day="2026-01-09")
         self.warned("not updated for 8 days")
-        self.write("MASTER_CONTEXT.md", "# Status\n\n## Now\n\n- Something else\n")
+        self.page("## Now\n\n- Something else\n")
         self.assertEqual(self.clean().warnings, [])
         self.commit(day="2026-01-09")
         self.assertEqual(self.clean().warnings, [])
+
+    def test_the_state_is_required(self):
+        for text in ("# Status\n\n## Now\n", f"# Status\n\n## Now\n\n{STATE}", f"State: running (confirmed {TODAY})\n", f"The {STATE}"):
+            with self.subTest(text):
+                self.write("MASTER_CONTEXT.md", text)
+                self.blocked("does not say above the first ## heading whether the project is still running")
+        for state in ("State: active\n", "State: slow (confirmed)\n", "State: active (confirmed 2026-02-31)\n"):
+            with self.subTest(state):
+                self.page("", state)
+                self.blocked("the state needs the day")
+
+    def test_a_page_may_have_text_around_the_state(self):
+        for state in (f"# Status\n\nA website.\n\n{STATE}", f"State: slow (confirmed {TODAY}). No deadlines\n",
+                      f"상태: 진행 중 ({TODAY} 확인)\n", f"상태: 천천히 ({TODAY} 확인). 마감 없음\n"):
+            with self.subTest(state):
+                self.page("\n## Now\n", state)
+                self.assertEqual(self.clean().warnings, [])
+
+    def test_nobody_asked_the_owner_yet(self):
+        for state in ("State: not confirmed\n", "상태: 확인 필요\n"):
+            with self.subTest(state):
+                self.page("", state)
+                self.warned("the owner has not confirmed whether the project is still running")
+
+    def test_an_old_confirmation(self):
+        for state in ("active", "slow"):
+            for days, warnings in ((tool.STATE_DAYS, 0), (tool.STATE_DAYS + 1, 1)):
+                with self.subTest(state=state, days=days):
+                    self.page("", f"State: {state} (confirmed {date.today() - timedelta(days)})\n")
+                    self.assertEqual(sum("Ask whether it still holds" in x for x in self.clean().warnings), warnings)
+
+    def test_stopping_is_a_decision(self):
+        self.page("## If it resumes\n\n- Work\n", "State: stopped (confirmed 2026-01-01)\n")
+        self.blocked("no decision in force is named")
+        self.add(B, status="proposed")
+        self.page("## If it resumes\n\n- Work\n", f"State: stopped (confirmed 2026-01-01, `{B}`)\n")
+        self.blocked("no decision in force is named")
+        self.add(B, scope="Other")
+        self.assertEqual(self.clean().warnings, [])
+        self.add(B, status="deprecated", body="\n## Why it was dropped\n\nIt resumed\n")
+        self.blocked("no decision in force is named")
+
+    def test_a_stopped_project_has_no_list_of_work(self):
+        for title in ("Now", "Next", "지금 하는 일", "다음 할 일", "다음 일"):
+            with self.subTest(title):
+                self.page(f"\n## {title}\n\n- Work\n", f"상태: 중단 (2026-01-01 확인, [{A}](docs/decisions/{A}.md))\n")
+                self.warned(f"'## {title}' still lists work")
+        self.page("\n## Waiting\n\n- Owner: delete the customer data\n", f"State: stopped (confirmed 2026-01-01, {A})\n")
+        self.assertEqual(self.clean().warnings, [])
+
+    def test_the_message_shows_the_line_in_the_language_of_the_project(self):
+        self.page("", "")
+        self.blocked("'State: active (confirmed YYYY-MM-DD)'")
+        self.write("docs/decisions/config.yml", CONFIG + "status: MASTER_CONTEXT.md\nlanguage: ko\nowner: Owner\n")
+        self.blocked("'상태: 진행 중 (YYYY-MM-DD 확인)'")
 
 
 class Links(Case):
@@ -729,7 +790,8 @@ class ThisRepository(unittest.TestCase):
             before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
             result = self.run_tool("check", "--root", str(root))
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("0 blocked, 0 warnings", result.stdout)
+            self.assertIn("0 blocked, 1 warnings", result.stdout)
+            self.assertIn("Ask whether it still holds", result.stdout)  # the dates in the example stay as they are
             self.assertEqual(before, {p: p.read_bytes() for p in root.rglob("*") if p.is_file()})
 
     def test_template_works_as_the_readme_says(self):
@@ -737,6 +799,9 @@ class ThisRepository(unittest.TestCase):
             root = Path(temp)
             shutil.copytree(ROOT / "template", root, dirs_exist_ok=True)
             (root / "README.md").write_text("# My project\n", encoding="utf-8")
+            page = root / "docs/STATUS.md"
+            self.assertIn("\nState: not confirmed\n", page.read_text(encoding="utf-8"))
+            page.write_text(page.read_text(encoding="utf-8").replace("State: not confirmed\n", STATE), encoding="utf-8")
             text = (root / "docs/decisions/README.md").read_text(encoding="utf-8")
             sample = re.search(r"```markdown\n(---\n.*?)```", text, re.S)[1]
             key = re.search(r"^id: (\S+)", sample, re.M)[1]
@@ -762,6 +827,14 @@ class ThisRepository(unittest.TestCase):
         shape = [re.findall(r"^(#+|\d+\.|\||-|```)(?= |\w|$)", (ROOT / x).read_text(encoding="utf-8"), re.M)
                  for x in ("RULES.md", "RULES.ko.md")]
         self.assertEqual(*shape)
+
+    def test_the_state_samples_are_understood(self):
+        for name in ("RULES.md", "RULES.ko.md", "README.md", "template/docs/STATUS.md"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            samples = re.findall(r"^ *((?:State|상태): .*)$", text, re.M)
+            self.assertTrue(samples, name)
+            for line in samples:
+                self.assertTrue(tool.STATE.match(line), f"{name}: {line}")
 
     def test_links_between_files(self):
         for path in [*ROOT.glob("*.md"), *(ROOT / "example").rglob("*.md"), *(ROOT / "template").rglob("*.md")]:

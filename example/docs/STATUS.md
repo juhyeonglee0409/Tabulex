@@ -2,6 +2,8 @@
 
 A website where a photo club publishes its albums.
 
+State: active (confirmed 2026-04-12)
+
 ## Now
 
 - Building the May album page (`docs/publishing.md`, step 2)

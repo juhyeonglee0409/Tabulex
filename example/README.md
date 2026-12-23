@@ -11,3 +11,5 @@ Check it from the root of this repository:
 ```bash
 python3 tabulex.py check --root example
 ```
+
+It warns that the owner last confirmed the state of the project long ago, because the dates here stay as they are. In a real project, that is the moment to ask.

@@ -1,6 +1,6 @@
 # Recording decisions
 
-This repository follows [Tabulex](https://github.com/juhyeonglee0409/Tabulex) version 1.4. The rules in force are in [CURRENT.md](CURRENT.md), and open work is in [STATUS.md](../STATUS.md). Read those two day to day. If `CURRENT.md` links to pages for other areas, read the ones your task touches. Open a decision only for its reason or to propose a change. Files in `inactive/` are proposals and old decisions. They have no force.
+This repository follows [Tabulex](https://github.com/juhyeonglee0409/Tabulex) version 1.5. The rules in force are in [CURRENT.md](CURRENT.md), and the state of the project and open work are in [STATUS.md](../STATUS.md). Read those two day to day. If `CURRENT.md` links to pages for other areas, read the ones your task touches. Open a decision only for its reason or to propose a change. Files in `inactive/` are proposals and old decisions. They have no force.
 
 ## Add a decision
 

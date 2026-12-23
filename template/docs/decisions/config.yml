@@ -6,7 +6,7 @@ language: en
 # How decision-makers names the person with the final say
 owner: Owner
 
-# The page that lists open work. Its path can be anything, such as MASTER_CONTEXT.md
+# The page that says whether the project is still running and lists open work. Its path can be anything, such as MASTER_CONTEXT.md
 status: docs/STATUS.md
 
 # Topic areas, in the order they appear in CURRENT.md
