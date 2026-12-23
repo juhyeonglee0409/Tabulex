@@ -1,4 +1,4 @@
-# Tabulex rules, version 1.6
+# Tabulex rules, version 1.7
 
 [한국어](RULES.ko.md)
 
@@ -30,6 +30,7 @@ Record something as a decision only if it keeps applying and the next agent woul
 | Work record | Files changed, tasks finished, a choice that applied once | Commit message |
 | Current state | Whether the project is still running, work in progress, blockers, next steps | `docs/STATUS.md` |
 | Evidence | Test output, logs, measurements | `docs/evidence/<ID>/`, or an existing document that the decision points to |
+| Study or release | What was tested and what came out, which decisions are live | `docs/research/` and `docs/releases/`, with the [extended form](template-extended/EXTENDED.md) |
 
 - Write down what was not used, too, if it was tested and dropped or the owner turned it down. The [recording guide](template/docs/decisions/README.md#write-down-what-was-not-used) says how.
 - Do not record guesses or undecided ideas as decisions.

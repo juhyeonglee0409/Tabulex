@@ -1,6 +1,6 @@
 # Recording decisions
 
-This repository follows [Tabulex](https://github.com/juhyeonglee0409/Tabulex) version 1.6. This page says how to write, change and look up a decision. The [rules](https://github.com/juhyeonglee0409/Tabulex/blob/main/RULES.md) say the rest, such as what counts as a decision and who settles what.
+This repository follows [Tabulex](https://github.com/juhyeonglee0409/Tabulex) version 1.7. This page says how to write, change and look up a decision. The [rules](https://github.com/juhyeonglee0409/Tabulex/blob/main/RULES.md) say the rest, such as what counts as a decision and who settles what.
 
 Day to day, read [CURRENT.md](CURRENT.md) for the rules in force and [STATUS.md](../STATUS.md) for the state of the project and open work. If `CURRENT.md` links to pages for other areas, read the ones your task touches, and also those you are not sure about. Open a decision only for its reason or to propose a change. Only `accepted` decisions are in force. Files in `inactive/` are proposals and old decisions, and have no force.
 

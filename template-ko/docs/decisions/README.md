@@ -1,6 +1,6 @@
 # 결정을 기록하는 방법
 
-이 저장소는 [Tabulex](https://github.com/juhyeonglee0409/Tabulex) 버전 1.6를 따른다. 이 문서는 결정을 적고, 바꾸고, 찾는 방법이다. 무엇을 결정으로 적는지, 누가 확정하는지 같은 나머지는 [규칙](https://github.com/juhyeonglee0409/Tabulex/blob/main/RULES.ko.md)에 있다.
+이 저장소는 [Tabulex](https://github.com/juhyeonglee0409/Tabulex) 버전 1.7를 따른다. 이 문서는 결정을 적고, 바꾸고, 찾는 방법이다. 무엇을 결정으로 적는지, 누가 확정하는지 같은 나머지는 [규칙](https://github.com/juhyeonglee0409/Tabulex/blob/main/RULES.ko.md)에 있다.
 
 평소에는 [CURRENT.md](CURRENT.md)에서 유효한 규칙을, [STATUS.md](../STATUS.md)에서 프로젝트의 상태와 안 끝난 일을 읽는다. `CURRENT.md`가 다른 분야의 파일로 이어지면 작업과 관련된 것을 읽는다. 관련이 있는지 애매해도 읽는다. 결정 파일은 이유가 궁금하거나 규칙을 바꾸자고 할 때만 연다. `accepted`인 결정만 유효하다. `inactive/`에 있는 제안과 옛 결정은 효력이 없다.
 

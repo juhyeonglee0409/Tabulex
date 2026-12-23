@@ -1,4 +1,4 @@
-# Tabulex 규칙, 버전 1.6
+# Tabulex 규칙, 버전 1.7
 
 [English](RULES.md)
 
@@ -32,6 +32,7 @@
 | 작업 기록 | 고친 파일, 끝낸 일, 한 번만 적용한 선택 | 커밋 메시지 |
 | 현재 상태 | 프로젝트를 계속하고 있는지, 진행 중인 일, 막힌 점, 다음 할 일 | `docs/STATUS.md` |
 | 근거 자료 | 테스트 결과, 로그, 측정값 | `docs/evidence/<ID>/` 또는 결정에서 가리키는 기존 문서 |
+| 연구나 배포 | 무엇을 시험했고 결과가 어땠는지, 어떤 결정이 반영됐는지 | `docs/research/`와 `docs/releases/`. [확장형](template-extended/EXTENDED.ko.md)을 쓸 때 |
 
 - 쓰지 않은 방법도 시험해 보고 버렸거나 사용자가 거절했으면 적는다. 방법은 [기록 안내서](template-ko/docs/decisions/README.md#안-쓴-방법-적기)에 있다.
 - 추측이나 아직 정하지 않은 생각은 결정으로 적지 않는다.

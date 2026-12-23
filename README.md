@@ -132,12 +132,28 @@ $ python3 scripts/tabulex.py impact DL_ALBUM_SCHEDULE_20260410_003
 When albums are published (DL_ALBUM_SCHEDULE_20260410_003)
   When photos are due (DL_PHOTO_DEADLINE_20260412_005)
     How photos are chosen (DL_PHOTO_CHOICE_20260412_006)
-NOTE   to review if it changes: 1 that rest on it directly, 1 through another decision
+NOTE   to review if it changes: 1 that rest on it directly, 1 through another
 NOTE   also cited in: docs/publishing.md
 impact: 0 blocked, 0 warnings
 ```
 
 It follows the links that a decision names under `depends-on`, so it finds only what someone wrote down. The list says what to read again, not what is wrong.
+
+## Studies and releases
+
+Most projects need only the basic form above. If yours also runs tests that decisions rest on, or releases versions, turn on the extended form. From a clone of this repository, run this in your own:
+
+```bash
+python3 "$dir/tabulex.py" init --extended
+```
+
+It works for a new repository and for one that is already set up. It adds one guide, one setting and one line in `AGENTS.md`, and changes nothing else. You get three things:
+
+- **Studies** say what was tested, what was expected before the result was known, and what came out. A decision names the study it rests on.
+- **Releases** say which decisions are live, in which version, and which checks were not made.
+- **`done`** lists what is missing before a goal is finished.
+
+`impact` then goes from a study that was wrong to the decisions that rest on it and the release that carries them. The [guide](template-extended/EXTENDED.md) (in [Korean](template-extended/EXTENDED.ko.md)) shows an example. The pages to read at the start stay the same two.
 
 ## What the checker does
 
@@ -167,9 +183,9 @@ It does not understand sentences. It cannot tell that a guide states an old rule
 
 ## Status
 
-Version 1.6.0 ([changes](CHANGELOG.md)). The decision files have been set up in four real projects, and the status page with the state of the project in three. Evidence folders have not been used in real work yet, and nothing here has been used for a long time.
+Version 1.7.0 ([changes](CHANGELOG.md)). The decision files have been set up in four real projects, and the status page with the state of the project in three. Evidence folders have not been used in real work yet, and nothing here has been used for a long time.
 
-A [design](design/extended.md) for projects that also run studies and release versions is written down but not built.
+The [extended form](#studies-and-releases) follows the record system of a larger project. About 400 of its records fit into this form in a trial, but nobody has worked with it yet.
 
 ## License
 

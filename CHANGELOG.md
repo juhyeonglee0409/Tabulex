@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.7.0
+
+Projects that run studies or release versions can turn on an extended form. Without it, nothing changes.
+
+**Added**
+
+- `tabulex.py init --extended` turns it on, also in a repository that is already set up.
+- Studies in `docs/research/`. What is expected is committed before the result is known, and every line of it gets a verdict, also when it failed or was not measured.
+- Releases in `docs/releases/`, with the decisions they carry out and the checks that were not made.
+- `needs-release` and `done-when` for decisions, and `tabulex.py done <ID>`, which lists what is still missing.
+- `impact` also starts at a study and also shows the newest release that carries a decision.
+
+**Why**
+
+These are the parts that a larger project with a record system of its own uses most, above all the plan before the result and the checks marked as not run. Results that failed and checks that nobody made are the first to go missing without a place for them. What it hardly uses is left out: withdrawn records, required notes on visuals and feedback, an index and code for replaying each study.
+
+**To update a copy**
+
+Do what 1.6.0 says. The extended form is optional.
+
 ## 1.6.0
 
 The tool shows what a change would touch.
@@ -8,7 +28,6 @@ The tool shows what a change would touch.
 
 - `tabulex.py impact <ID>` lists the decisions that rest on this one, the direct ones first and the rest under them. It follows `depends-on` to the end, also through a decision that was replaced. It names decisions that mention the ID without a link, and other files that cite it.
 - The [recording guide](template/docs/decisions/README.md) says when to write `depends-on`, and to run `impact` before changing a decision. Until now `check` warned only afterwards, and only about direct links.
-- A [design](design/extended.md) for research records, releases and a completion check. Nothing of it is built.
 
 **To update a copy**
 

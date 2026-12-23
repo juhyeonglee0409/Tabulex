@@ -7,6 +7,8 @@
   python3 tabulex.py check               check format, links and CURRENT.md; never edits a file
   python3 tabulex.py check --base main   also compare with main: rules added, dropped or rewritten since
   python3 tabulex.py impact <ID>         list the decisions that rest on this one, to review them if it changes
+  python3 tabulex.py init --extended     add studies and releases, also to a repository that is already set up
+  python3 tabulex.py done <ID>           with the extended form: list what is still missing before this is finished
 
 Run it from the root of your repository, or pass --root. It needs Git, Python 3.9+ and PyYAML.
 Exit code: 1 if something is blocked, 0 if there are only warnings.
@@ -29,19 +31,35 @@ try:
 except ImportError:
     sys.exit("tabulex: PyYAML is missing. Install it: python3 -m pip install PyYAML")
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 HOME = "https://github.com/juhyeonglee0409/Tabulex"
 FOLDER = "docs/decisions"
 INACTIVE = "docs/decisions/inactive"  # proposals and decisions that lost their force
 EVIDENCE = "docs/evidence"  # raw output that a decision rests on, in one folder per decision
 ID = re.compile(r"DL_[A-Z0-9_]+?_(\d{8})_\d{3}[A-Z]?(?![A-Za-z0-9])")
 SHORT_ID = re.compile(r"(?<![A-Za-z0-9_])DL_\d+[A-Z]?(?![A-Za-z0-9_])")
-SUPERSEDED = re.compile(r"superseded by (DL_\w+(?:, DL_\w+)*)")
+SUPERSEDED = re.compile(r"superseded by ((?:DL|RS)_\w+(?:, (?:DL|RS)_\w+)*)")
 STATUSES = ("proposed", "accepted", "rejected", "deprecated")
 REQUIRED = ("id", "status", "date", "decision-makers", "area", "scope", "rule")
 LISTS = ("rule", "supersedes", "depends-on", "migrated-from", "pending-updates")
 OPTIONAL = ("recorded", "proposed-by", "review-when", "enforced-by") + LISTS[1:]
 FROZEN = ("date", "decision-makers", "scope", "rule", "supersedes", "migrated-from")
+
+# The extended form, on with 'extended: true' in config.yml: studies (RS) and releases (RL)
+STUDIES = "docs/research"
+RELEASES = "docs/releases"
+ANY_ID = re.compile(ID.pattern.replace("DL_", "(?:DL|RS|RL)_", 1))
+TOPIC = re.compile(r"(?:DL|RS|RL)_[A-Z0-9_]*[A-Z0-9]")
+GOAL_FIELDS = ("needs-release", "done-when")  # extra fields for a decision
+STUDY_FIELDS = ("id", "status", "date", "by", "holds-for")
+STUDY_OPTIONAL = ("expect", "findings", "evidence", "depends-on", "supersedes", "done-when")
+RELEASE_FIELDS = ("id", "status", "date", "by", "version", "where", "carries-out", "checks")
+RELEASE_OPTIONAL = ("evidence",)
+VERDICTS = ("supported", "failed", "unclear", "not measured", "observed")
+CHECKED = ("passed", "failed", "not run", "not recorded")
+OPEN_CHECKS = CHECKED[2:]
+LIVE = ("accepted", "proposed", "planned", "done", "released")
+
 CONTEXT = "## Context and Problem Statement"
 CARRY_OVER = "(?:carry-over|항목별 처리)"
 # The words stand on the same line, or further down after ">" or a quotation mark.
@@ -50,9 +68,9 @@ NO_QUOTE = re.compile(r"no quote on record|원문 없음", re.I)
 COMMENT = re.compile(r"<!--.*?-->", re.S)  # a reader does not see it, so it proves nothing
 PLACEHOLDER = re.compile(r"(?:tbd|todo|fixme|미정|작성 예정)(?:\s*[:(].*)?", re.I | re.S)
 NOT_UTF8 = "not saved as UTF-8. Open it, check that the text is readable and save it as UTF-8"
-DROPPED = re.compile(r"^## (?:Why it was (?:dropped|rejected)|(?:폐기|거절) 이유)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
+DROPPED = re.compile(r"^## (?:Why it was (?:dropped|rejected|stopped|rolled back)|(?:폐기|거절|중단|되돌린) 이유)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
 RULED_OUT = re.compile(r"^## (?:Ruled out|안 쓴 방법)[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
-NOT_RECORDS = ("CURRENT.md", "README.md")
+NOT_RECORDS = ("CURRENT.md", "README.md", "EXTENDED.md")
 SIGNPOSTS = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
 PAGE_LIMIT = 4_000  # characters in the status page and in each generated page
 STALE_DAYS = 7
@@ -71,6 +89,8 @@ TEXT = {
         "others": ("Other areas", "Before you start, read the page of every area your task touches."),
         "scope": "Applies to", "source": "Source", "review": "Review when", "owner": "Owner", "settled": "Settled by",
         "enforced": "Checked by a tool, so not repeated here",
+        "extended": ("# Studies and releases. See EXTENDED.md",
+                     "To record a study or a release, or before you say that something is finished or live, follow `docs/decisions/EXTENDED.md`."),
         "state": ("'State: active (confirmed YYYY-MM-DD)', with slow or stopped in place of active if the owner says so. "
                   "If you cannot ask now, write 'State: not confirmed'"),
     },
@@ -83,6 +103,8 @@ TEXT = {
         "others": ("다른 분야", "작업과 관련된 분야의 파일을 모두 읽고 시작한다."),
         "scope": "적용 범위", "source": "근거", "review": "다시 볼 때", "owner": "사용자", "settled": "정한 사람",
         "enforced": "도구가 검사하므로 여기에 풀어 적지 않는다",
+        "extended": ("# 연구와 배포 기록. EXTENDED.md에 설명이 있다",
+                     "연구나 배포를 기록할 때, 또는 무언가가 끝났거나 반영됐다고 말하기 전에 `docs/decisions/EXTENDED.md`를 따른다."),
         "state": ("'상태: 진행 중 (YYYY-MM-DD 확인)', with 천천히 or 중단 in place of 진행 중 if the owner says so. "
                   "If you cannot ask now, write '상태: 확인 필요'"),
     },
@@ -125,7 +147,7 @@ class Decision:
 
     @property
     def topic(self):
-        return re.fullmatch(r"DL_(.+)_\d{8}_\d{3}[A-Z]?", self.id)[1]
+        return re.fullmatch(r"(?:DL|RS|RL)_(.+)_\d{8}_\d{3}[A-Z]?", self.id)[1]
 
     @property
     def title(self):
@@ -166,11 +188,13 @@ def load_config(root):
     except yaml.YAMLError as error:
         raise SystemExit(f"tabulex: cannot read {path}: {error}")
     known = {"language": str, "owner": str, "status": str, "archive": str, "areas": list, "always-read": list,
-             "guides": list, "history-sections": dict, "history": list}
+             "guides": list, "history-sections": dict, "history": list, "extended": str}
     problems = [f"unknown setting: {x}" for x in config if x not in known]
     problems += [f"{k} must be a {t.__name__}" for k, t in known.items() if config.get(k) and not isinstance(config[k], t)]
     if not config.get("areas"):
         problems.append("areas is required")
+    if (config.get("extended") or "false") not in ("true", "false"):
+        problems.append("extended must be true or false")
     if (config.get("language") or "en") not in TEXT:
         problems.append(f"language must be one of: {', '.join(TEXT)}")
     if not problems:
@@ -179,6 +203,7 @@ def load_config(root):
             problems.append("two areas have the same name")
     if problems:
         raise SystemExit(f"tabulex: {path}: " + "; ".join(problems))
+    config["extended"] = config.get("extended") == "true"
     config["owner"] = config.get("owner") or TEXT[config.get("language") or "en"]["owner"]
     return config
 
@@ -211,19 +236,19 @@ def is_future(day):
     return date.fromisoformat(day) > date.today() + timedelta(days=1)
 
 
-def field_errors(meta, body, stem, areas, owner):
+def field_errors(meta, body, stem, areas, owner, extended=False):
     out = [f"missing field: {x}" for x in REQUIRED if not meta.get(x)]
-    out += [f"unknown field: {x}" for x in meta if x not in REQUIRED + OPTIONAL]
+    out += [f"unknown field: {x}" for x in meta if x not in REQUIRED + OPTIONAL + GOAL_FIELDS]
+    if not extended:
+        out += [f"{x} needs the extended form. Turn it on with init --extended" for x in GOAL_FIELDS if x in meta]
     for name, value in meta.items():
-        if name in LISTS:
-            if not isinstance(value, list) or not value or not all(isinstance(x, str) and x.strip() for x in value):
-                out.append(f"{name} must be a non-empty list of text")
-            elif len(set(value)) != len(value):
-                out.append(f"{name} lists the same value twice")
+        if name in LISTS + ("done-when",):
+            out += list_errors(name, value)
         elif not isinstance(value, str):
             out.append(f"{name} must be text")
     if out:
         return out
+    out += goal_errors(meta)
     found = ID.fullmatch(meta["id"])
     if not found:
         out.append("id must look like DL_TOPIC_YYYYMMDD_001")
@@ -259,6 +284,18 @@ def field_errors(meta, body, stem, areas, owner):
     if re.search(r"^##+ (Exceptions?|예외( ?(사항|조건))?)\s*$", body, re.M | re.I):
         out.append("exceptions belong in rule, not in the body")
     return out
+
+
+def list_errors(name, value):
+    if not isinstance(value, list) or not value or not all(isinstance(x, str) and x.strip() for x in value):
+        return [f"{name} must be a non-empty list of text"]
+    return [f"{name} lists the same value twice"] if len(set(value)) != len(value) else []
+
+
+def goal_errors(meta):
+    out = [] if meta.get("needs-release", "yes") == "yes" else ["needs-release can only be yes. Otherwise leave it out"]
+    return out + [f"done-when names topics without a date, such as RL_ORDER_PAGE: {x}" for x in meta.get("done-when") or []
+                  if not TOPIC.fullmatch(x) or ANY_ID.fullmatch(x)]
 
 
 def settled_by(meta, owner):
@@ -300,7 +337,7 @@ def load(root, report):
             if not is_utf8(path):
                 raise ValueError(NOT_UTF8)
             meta, body = parse(read(path))
-            problems = field_errors(meta, body, path.stem, config["areas"], config["owner"])
+            problems = field_errors(meta, body, path.stem, config["areas"], config["owner"], config["extended"])
             if not problems and meta["id"] in decisions:
                 problems = ["there are two files with this id"]
         except (ValueError, yaml.YAMLError) as error:
@@ -358,14 +395,250 @@ def missing_paths(root, rules):
             yield path
 
 
-def check_links(root, decisions, archive, report):
+def extra_files(root):
+    return [x for folder, kind in ((STUDIES, "RS"), (RELEASES, "RL")) for x in sorted((root / folder).glob(f"{kind}_*.md"))]
+
+
+def load_extra(root, config, report):
+    """The studies and releases, as {id: record}. Empty without the extended form."""
+    extra = {}
+    for path in extra_files(root):
+        if not config["extended"]:
+            if ANY_ID.fullmatch(path.stem):
+                report.errors.append(f"{path.name}: needs the extended form. Turn it on with init --extended")
+            continue
+        try:
+            if not is_utf8(path):
+                raise ValueError(NOT_UTF8)
+            meta, body = parse(read(path))
+            problems = (study_errors if path.stem.startswith("RS") else release_errors)(meta, body, path.stem)
+        except (ValueError, yaml.YAMLError) as error:
+            problems = [str(error)]
+        if problems:
+            report.errors += [f"{path.name}: {x}" for x in problems]
+        else:
+            extra[path.stem] = Decision(meta, body, path.parent.relative_to(root).as_posix())
+    return extra
+
+
+def extra_errors(meta, body, stem, required, optional, special):
+    """What a study and a release have in common. The caller checks the fields under special."""
+    out = [f"missing field: {x}" for x in required if not meta.get(x)]
+    out += [f"unknown field: {x}" for x in meta if x not in required + optional]
+    for name, value in meta.items():
+        if name in ("expect", "evidence", "depends-on", "supersedes", "done-when", "carries-out"):
+            out += list_errors(name, value)
+        elif name not in special and not isinstance(value, str):
+            out.append(f"{name} must be text")
+    if out:
+        return out
+    found = ANY_ID.fullmatch(meta["id"])
+    if not found or meta["id"] != stem:
+        out.append(f"the file name and id must be the same and look like {stem[:2]}_TOPIC_YYYYMMDD_001")
+    elif found[1] != meta["date"].replace("-", ""):
+        out.append(f"the date in the id is not {meta['date']}")
+    if not is_date(meta["date"]):
+        out.append("date must be YYYY-MM-DD")
+    elif is_future(meta["date"]):
+        out.append(f"date is in the future: {meta['date']}")
+    if not re.search(r"^# \S", body, re.M):
+        out.append("no title")
+    return out + goal_errors(meta)
+
+
+def study_errors(meta, body, stem):
+    out = extra_errors(meta, body, stem, STUDY_FIELDS, STUDY_OPTIONAL, ("findings",))
+    if out:
+        return out
+    status, expect, findings = meta["status"], meta.get("expect") or [], meta.get("findings")
+    if status not in ("planned", "done", "stopped") and not SUPERSEDED.fullmatch(status):
+        out.append(f"unknown status: {status}")
+    if status == "stopped" and not dropped_because(body):
+        out.append("stopped without a reason. Add '## Why it was stopped'")
+    if status == "planned":
+        if not expect:
+            out.append("a planned study says under expect what would count as an answer")
+        if findings:
+            out.append("a planned study has no findings yet. Set the status to done")
+    if findings is not None and not (isinstance(findings, list) and findings and all(
+            isinstance(x, dict) and len(x) == 1 and all(k in VERDICTS and isinstance(v, str) and filled_in(v) for k, v in x.items()) for x in findings)):
+        return out + [f"each finding is a line such as '- observed: What came out'. It starts with one of: {', '.join(VERDICTS)}"]
+    if status == "done" or SUPERSEDED.fullmatch(status):
+        out += [f"a finished study needs {x}" for x in ("findings", "evidence") if not meta.get(x)]
+        judged = {plain(v) for x in findings or [] for k, v in x.items() if k != "observed"}
+        out += [f"no finding answers this line under expect. Copy it word for word: {x}" for x in expect if plain(x) not in judged]
+    for verdict, claim in ((k, v) for x in findings or [] for k, v in x.items()):
+        if verdict in ("supported", "failed") and plain(claim) not in {plain(x) for x in expect}:
+            out.append(f"'{verdict}' is only for a line under expect. Use observed for what you noticed along the way: {claim}")
+    return out
+
+
+def release_errors(meta, body, stem):
+    out = extra_errors(meta, body, stem, RELEASE_FIELDS, RELEASE_OPTIONAL, ("checks",))
+    checks = meta.get("checks")
+    if checks and not (isinstance(checks, dict) and all(x in CHECKED for x in checks.values())):
+        out.append(f"checks must name each check with one of: {', '.join(CHECKED)}")
+    if not out and meta["status"] not in ("released", "rolled back"):
+        out.append(f"unknown status: {meta['status']}")
+    if not out and meta["status"] == "rolled back" and not dropped_because(body):
+        out.append("rolled back without a reason. Add '## Why it was rolled back'")
+    return out
+
+
+def carried_out(extra):
+    """The decisions that are in a release which was not rolled back."""
+    return {x for r in extra.values() if r.status == "released" for x in r.get("carries-out")}
+
+
+def check_extra(root, decisions, extra, report):
+    err, warn, note = report.errors.append, report.warnings.append, report.notes.append
+    studies = {k: x for k, x in extra.items() if k.startswith("RS")}
+    for key, r in extra.items():
+        for ref in r.get("depends-on"):
+            if ref not in decisions and ref not in studies:
+                err(f"{key}: depends-on names an unknown decision or study: {ref}")
+        for ref in r.get("carries-out"):
+            if ref not in decisions:
+                err(f"{key}: carries-out names an unknown decision: {ref}")
+            elif r.status == "released" and decisions[ref].status == "proposed":
+                warn(f"{key}: released, but the owner has not settled {ref} yet")
+        for ref in r.get("supersedes"):
+            if ref not in studies:
+                err(f"{key}: supersedes names an unknown study: {ref}")
+            elif (r.status == "done" or r.successors) and key not in studies[ref].successors:
+                err(f"{key}: the status of {ref} must be 'superseded by {key}'")
+        for ref in r.successors:
+            if ref not in studies or key not in studies[ref].get("supersedes"):
+                err(f"{key}: superseded by {ref}, which does not list this study under supersedes")
+            elif studies[ref].status == "planned":
+                err(f"{key}: superseded by {ref}, which has no result yet. This study stands until it has one")
+        for path in r.get("evidence"):
+            if not re.search(r"\s|://", path) and not (root / path).exists():
+                err(f"{key}: evidence that is not there: {path}")
+    used = {x for d in (*decisions.values(), *extra.values()) if d.status in LIVE for x in d.get("depends-on")}
+    unreleased = [d.id for d in decisions.values() if d.status == "accepted" and d.meta.get("needs-release") and d.id not in carried_out(extra)]
+    unfinished = {x.id: missing_for(x, decisions, extra)[0] for x in (*decisions.values(), *extra.values())
+                  if x.get("done-when") and x.status in ("accepted", "planned", "done")}
+    for label, items in (("studies waiting for a result", [k for k, x in studies.items() if x.status == "planned"]),
+                         ("studies that nothing rests on yet", [k for k, x in studies.items() if x.status == "done" and k not in used]),
+                         ("decided, but in no release yet", unreleased),
+                         ("not finished. See done <ID>", [k for k, x in unfinished.items() if x])):
+        if items:
+            note(f"{label}: {', '.join(items)}")
+    note(f"{len(studies)} studies, {len(extra) - len(studies)} releases")
+
+
+def newest(records):
+    return max(records, key=lambda x: (x.id.rsplit("_", 2)[1], x.id), default=None)
+
+
+def missing_for(record, decisions, extra):
+    """What is missing before this is finished, and what is worth knowing."""
+    missing, notes, everything = [], [], {**decisions, **extra}
+
+    def look(r):
+        if r.id.startswith("DL"):
+            if r.status != "accepted":
+                missing.append(f"{r.id}: not in force ({r.status})")
+            elif r.meta.get("needs-release") and r.id not in carried_out(extra):
+                missing.append(f"{r.id}: in no release yet")
+        elif r.id.startswith("RS"):
+            if r.status != "done":
+                missing.append(f"{r.id}: " + ("no result yet" if r.status == "planned" else r.status))
+            elif not any(d.status == "accepted" and r.id in d.get("depends-on") for d in decisions.values()):
+                missing.append(f"{r.id}: no decision in force rests on it. Record what follows from it, also if nothing changes")
+            notes.extend(f"{r.id}: {k}: {v}" for x in r.get("findings") for k, v in x.items() if k in ("unclear", "not measured"))
+        elif r.status != "released":
+            missing.append(f"{r.id}: {r.status}")
+        else:
+            missing.extend(f"{r.id}: check failed: {k}" for k, v in r.meta["checks"].items() if v == "failed")
+            notes.extend(f"{r.id}: check {v}: {k}" for k, v in r.meta["checks"].items() if v in OPEN_CHECKS)
+
+    look(record)
+    for topic in record.get("done-when"):
+        same = [x for x in everything.values() if f"{x.id[:2]}_{x.topic}" == topic]
+        found = newest([x for x in same if x.status in ("accepted", "done", "released")]) or newest(same)
+        if not found:
+            missing.append(f"{topic}: no record")
+        elif found is not record:
+            look(found)
+    return missing, notes
+
+
+def done(root, key):
+    report = Report()
+    config, decisions = load(root, report)
+    if not config["extended"]:
+        raise SystemExit("tabulex: done needs the extended form. Turn it on with init --extended")
+    extra = load_extra(root, config, report)
+    record = decisions.get(key) or extra.get(key)
+    if not record:
+        raise SystemExit(f"tabulex: no record to read with this id: {key}")
+    missing, notes = missing_for(record, decisions, extra)
+    report.errors += missing
+    report.notes += notes
+    if not report.errors:
+        report.notes.append(f"{record.title}: nothing is missing from what the records name")
+    return report
+
+
+def compare_extra(root, base, fork, extra, report):
+    """Compare studies and releases with base: rewritten or deleted ones, new results and new releases."""
+    err, warn, before = report.errors.append, report.warnings.append, {}
+
+    def version(commit, name):
+        try:
+            return parse(git(root, "show", f"{commit}:./{name}").stdout)
+        except (ValueError, yaml.YAMLError):
+            return {}, ""
+
+    for name in git(root, "ls-tree", "-r", "--name-only", fork, f"{STUDIES}/", f"{RELEASES}/").stdout.splitlines():
+        key, (old, body) = Path(name).stem, version(fork, name)
+        if not ANY_ID.fullmatch(key) or not old:
+            continue
+        before[key] = old.get("status")
+        if old.get("status") == "planned":
+            continue
+        if not (root / name).exists():
+            err(f"{key}: a finished study or a release was deleted")
+        elif key in extra:
+            new = extra[key]
+            fixed = ("date", "by", "holds-for", "expect", "findings", "supersedes", "version", "where", "carries-out")
+            changed = [x for x in fixed if old.get(x) != new.meta.get(x)]
+            changed += [f"check {k}" for k, v in (old.get("checks") or {}).items() if v not in OPEN_CHECKS and new.meta["checks"].get(k) != v]
+            changed += [f"evidence {x}" for x in old.get("evidence") or [] if x not in new.get("evidence")]
+            if changed:
+                err(f"{key}: was rewritten ({', '.join(changed)}). Put it back and write a new one")
+            if new.status == "planned" or old["status"] != new.status and (new.status == "released" or new.status in ("done", "stopped")):
+                err(f"{key}: went from {old['status']} to {new.status}. Put it back and write a new one")
+            if without_later_notes(body) != without_later_notes(new.body):
+                warn(f"{key}: the body changed. Make sure it is only a correction")
+    fresh = [x for k, x in extra.items() if x.status in ("done", "released") and before.get(k) not in ("done", "released")]
+    for r in fresh:
+        name = f"{r.folder}/{r.id}.md"
+        if r.get("expect"):
+            commits = [fork, *git(root, "log", "--format=%H", f"{fork}..HEAD", "--", name).stdout.split()]
+            plans = [x for x, _ in (version(c, name) for c in commits) if x.get("status") == "planned"]
+            if not any(x.get("expect") == r.meta["expect"] for x in plans):
+                warn(f"{r.id}: no earlier commit has this plan. If expect was written or changed after the result was known, "
+                     "remove it and list the findings as observed")
+        failed = [k for k, v in (r.meta.get("checks") or {}).items() if v == "failed"]
+        if failed:
+            warn(f"{r.id}: released although a check failed: {', '.join(failed)}. Tell the owner")
+    for label, kind in (("new results", "RS"), ("new releases", "RL")):
+        items = [x.id for x in fresh if x.id.startswith(kind)]
+        if items:
+            report.notes.append(f"{label} since {base}: {', '.join(items)}")
+
+
+def check_links(root, decisions, archive, report, extra):
     err, warn = report.errors.append, report.warnings.append
     for key, d in decisions.items():
         if key in archive:
             err(f"{key}: this id is already used in the archive")
         for name in ("supersedes", "depends-on"):
             for ref in d.get(name):
-                if ref not in decisions:
+                if ref not in decisions and not (name == "depends-on" and ref in extra and ref.startswith("RS")):
                     err(f"{key}: {name} names an unknown decision: {ref}")
         for ref in d.get("migrated-from"):
             if ref not in archive:
@@ -397,13 +670,16 @@ def check_links(root, decisions, archive, report):
             for ref in d.get("depends-on"):
                 if ref in decisions and decisions[ref].status != "accepted":
                     warn(f"{key}: depends on {ref}, which is not in force. Review this decision")
+                elif ref in extra and extra[ref].status != "done":
+                    state = "has no result yet" if extra[ref].status == "planned" else f"is {extra[ref].status}"
+                    warn(f"{key}: depends on {ref}, which {state}. Review this decision")
             for item in d.get("pending-updates"):
                 warn(f"{key}: still to update: {item}")
             when = d.meta.get("review-when", "")
             if is_date(when) and when <= date.today().isoformat():
                 warn(f"{key}: review date reached: {when}")
     for name in ("supersedes", "depends-on"):
-        check_cycle(name, decisions, report)
+        check_cycle(name, {**decisions, **extra}, report)
     topics = {}
     for d in (x for x in decisions.values() if x.status == "accepted"):
         topics.setdefault(d.topic, []).append(d.id)
@@ -411,18 +687,19 @@ def check_links(root, decisions, archive, report):
         err(f"{' and '.join(ids)} are in force for the same topic. Let one replace the other, or give the new one a topic of its own")
 
 
-def check_evidence(root, decisions, report):
+def check_evidence(root, decisions, report, extra):
     """Every folder in docs/evidence belongs to a decision that names it, and everything in it can be committed."""
-    err, known = report.errors.append, {x.stem for x in record_files(root)}
-    for key, d in decisions.items():
-        for path in sorted(set(re.findall(rf"{EVIDENCE}/DL_\w+/[^\s`)|]*", d.body))):
+    err, known = report.errors.append, {x.stem for x in (*record_files(root), *(extra_files(root) if extra else []))}
+    texts = {k: "\n".join((x.body, *x.get("evidence"))) for k, x in {**decisions, **extra}.items()}
+    for key, text in texts.items():
+        for path in sorted(set(re.findall(rf"{EVIDENCE}/(?:DL|RS|RL)_\w+/[^\s`)|]*", text)) - set(extra[key].get("evidence") if key in extra else [])):
             if not (root / path.rstrip(".,")).exists():
                 err(f"{key}: names evidence that is not there: {path}")
     for path in sorted((root / EVIDENCE).glob("[!.]*")):
         if path.is_file() and path.name != "README.md" or path.is_dir() and path.name not in known:
             err(f"{EVIDENCE}/{path.name}: evidence belongs in a folder named after its decision")
-        elif path.name in decisions and f"{EVIDENCE}/{path.name}/" not in decisions[path.name].body:
-            err(f"{path.name}: say in the decision what {EVIDENCE}/{path.name}/ shows")
+        elif path.name in texts and f"{EVIDENCE}/{path.name}/" not in texts[path.name]:
+            err(f"{path.name}: say in the {'record' if path.name in extra else 'decision'} what {EVIDENCE}/{path.name}/ shows")
     ignored = git(root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", EVIDENCE).stdout
     for name in filter(None, ignored.split("\0")):
         if not Path(name).name.startswith("."):
@@ -460,7 +737,7 @@ def rule_lines(text, history):
             yield number, line
 
 
-def check_guides(root, config, decisions, archive, report):
+def check_guides(root, config, decisions, archive, report, extra):
     guides, history = list(config.get("guides") or []), config.get("history-sections") or {}
     if config.get("status") and config["status"] not in guides:
         guides.append(config["status"])
@@ -487,6 +764,11 @@ def check_guides(root, config, decisions, archive, report):
                     continue  # the status page may list what is waiting for the owner
                 elif decisions[ref].status != "accepted":
                     report.errors.append(f"{where}: cites a decision that is not in force: {ref} ({decisions[ref].status})")
+            for ref in (x[0] for x in ANY_ID.finditer(line) if config["extended"] and not x[0].startswith("DL")):
+                if ref not in extra:
+                    report.errors.append(f"{name}:{number}: cites an unknown study or release: {ref}")
+                elif extra[ref].successors:
+                    report.errors.append(f"{name}:{number}: cites a study that was replaced: {ref} ({extra[ref].status})")
             for ref in SHORT_ID.findall(line):
                 report.errors.append(f"{name}:{number}: use the full id instead of {ref}")
     check_other_files(root, config, guides, decisions, archive, report)
@@ -508,6 +790,8 @@ def check_other_files(root, config, guides, decisions, archive, report):
                 report.errors.append(f"{name}: link to a decision that is not there: {link}")
         if name in guides or name == config.get("archive") or name.startswith((f"{FOLDER}/", "docs/archive/")):
             continue
+        if name.startswith((f"{STUDIES}/RS_", f"{RELEASES}/RL_")):
+            continue  # they say what was true on their day
         cited = {x[0] for x in ID.finditer(text)}
         signpost = Path(name).name in SIGNPOSTS or re.fullmatch(r"(docs/)?[^/]+\.md", name)
         if signpost and cited & decisions.keys():
@@ -575,7 +859,7 @@ def check_state(root, config, decisions, report):
         report.warnings.append(f"{name}: the owner last confirmed the state of the project {days} days ago. Ask whether it still holds")
 
 
-def compare(root, base, config, decisions, report):
+def compare(root, base, config, decisions, report, extra):
     """Compare with the decisions at base: which are new, replaced, dropped, rewritten or deleted."""
     fork = git(root, "merge-base", base, "HEAD").stdout.strip() or base
     listing = git(root, "ls-tree", "-r", "--name-only", fork, f"{FOLDER}/")
@@ -608,6 +892,10 @@ def compare(root, base, config, decisions, report):
                 report.errors.append(f"{path.name}: a settled decision was turned back into a proposal")
             if old.get("status") == "accepted" and new.status == "rejected":
                 report.errors.append(f"{path.name}: an accepted decision cannot become rejected. Use deprecated and give the reason")
+            lost = [x for x in old.get("done-when") or [] if x not in new.get("done-when")]
+            lost += ["needs-release"] if old.get("needs-release") and not new.meta.get("needs-release") else []
+            if lost:
+                report.warnings.append(f"{path.name}: no longer asks for {', '.join(lost)}. Make sure the owner agreed")
             if old.get("status") == new.status == "accepted":
                 if new.meta.get("enforced-by") and not old.get("enforced-by"):
                     hidden.append(new)
@@ -616,6 +904,8 @@ def compare(root, base, config, decisions, report):
             lost = [x for x in ruled_out(body) if x not in ruled_out(new.body)]
             if lost or without_later_notes(body) != without_later_notes(new.body):
                 report.warnings.append(f"{path.name}: the body of a settled decision changed. Make sure it is only a correction")
+    if config["extended"]:
+        compare_extra(root, base, fork, extra, report)
     raw = git(root, "diff", "-z", "--name-only", "--no-renames", "--relative", "--diff-filter=MDT", fork, "--", f"{EVIDENCE}/").stdout
     for name in filter(None, raw.split("\0")):
         report.errors.append(f"{name}: evidence was changed or deleted. Put it back, and add new results as a new file. "
@@ -720,13 +1010,16 @@ def check(root, base=None):
     report = Report()
     config, decisions = load(root, report)
     archive = archived_ids(root, config, report)
-    check_links(root, decisions, archive, report)
-    check_evidence(root, decisions, report)
-    check_guides(root, config, decisions, archive, report)
+    extra = load_extra(root, config, report)
+    check_links(root, decisions, archive, report, extra)
+    check_evidence(root, decisions, report, extra)
+    check_guides(root, config, decisions, archive, report, extra)
+    if config["extended"]:
+        check_extra(root, decisions, extra, report)
     check_status(root, config, report)
     check_state(root, config, decisions, report)
     if base:
-        compare(root, base, config, decisions, report)
+        compare(root, base, config, decisions, report, extra)
     else:
         report.notes.append("not compared with an earlier commit. Add --base main to see rules added, dropped or rewritten")
     pages = render(config, decisions)
@@ -750,15 +1043,21 @@ def check(root, base=None):
 
 
 def impact(root, key):
-    """The decisions that rest on this one through depends-on, as indented lines, and what else to look at."""
+    """The records that rest on this one, as indented lines, and what else to look at."""
     report = Report()
     config, decisions = load(root, report)
+    decisions = {**decisions, **load_extra(root, config, report)}
     if key not in decisions:
         raise SystemExit(f"tabulex: no decision to read with this id: {key}")
     resting, below, queue = {}, {}, [key]
-    for d in sorted(decisions.values(), key=lambda x: (x.status not in ("accepted", "proposed"), x.id)):
+    for d in sorted(decisions.values(), key=lambda x: (x.status not in LIVE, x.id)):
         for ref in d.get("depends-on"):
             resting.setdefault(ref, []).append(d.id)
+
+    def release_of(name):
+        """The newest release that carries this decision, if both still stand."""
+        found = newest([x for x in decisions.values() if x.status == "released" and name in x.get("carries-out")])
+        return [found.id] if found and decisions[name].status == "accepted" else []
 
     def versions(name):
         """A decision and those it replaced. A link to an old version still counts."""
@@ -769,7 +1068,7 @@ def impact(root, key):
 
     seen = set(versions(key))
     for name in queue:
-        for d in (d for x in versions(name) for d in resting.get(x, [])):
+        for d in [*(d for x in versions(name) for d in resting.get(x, [])), *release_of(name)]:
             if d not in seen:
                 seen.add(d)
                 below.setdefault(name, []).append(d)
@@ -778,31 +1077,53 @@ def impact(root, key):
     def lines(name, depth):
         under = [x for d in below.get(name, []) for x in lines(d, depth + 1)]
         d = decisions[name]
-        if d.status not in ("accepted", "proposed") and depth and not under:
+        if d.status not in LIVE and depth and not under:
             return []
-        mark = "" if d.status == "accepted" else ", proposed" if d.status == "proposed" else ", not in force"
+        mark = "" if d.status in ("accepted", "done") else f", {d.status}" if d.status in LIVE else ", not in force"
         return [(depth, d.status, f"{'  ' * depth}{d.title} ({name}{mark})"), *under]
 
     found = lines(key, 0)
-    steps = [depth for depth, status, _ in found[1:] if status in ("accepted", "proposed")]
+    steps = [depth for depth, status, _ in found[1:] if status in LIVE]
     if steps:
         near = steps.count(1)
-        report.notes.append(f"to review if it changes: {near} that rest on it directly, {len(steps) - near} through another decision")
+        report.notes.append(f"to review if it changes: {near} that rest on it directly, {len(steps) - near} through another")
     else:
         report.notes.append("no decision names it under depends-on. A link that nobody wrote down does not show here")
     for d in decisions.values():
-        cited = {x[0] for x in ID.finditer(f"{d.meta} {d.body}")}
-        if d.status in ("accepted", "proposed") and key in cited and d.id not in seen and key not in d.get("supersedes"):
+        cited = {x[0] for x in ANY_ID.finditer(f"{d.meta} {d.body}")}
+        if d.status in LIVE and d.status != "released" and key in cited and d.id not in seen and key not in d.get("supersedes"):
             report.notes.append(f"{d.id} mentions it but does not name it under depends-on. Add it there if it rests on it")
     past = (FOLDER, EVIDENCE, "docs/archive", config.get("archive") or FOLDER, *(x.rstrip("/") for x in config.get("history") or []))
     files = git(root, "grep", "--no-index", "--exclude-standard", "-lIzwF", key).stdout.split("\0")
-    files = sorted(x for x in files if x and not any(x == y or x.startswith(f"{y}/") for y in past))
+    files = sorted(x for x in files if x and Path(x).stem not in decisions and not any(x == y or x.startswith(f"{y}/") for y in past))
     if files:
         report.notes.append(f"also cited in: {', '.join(files)}")
     return report, [text for _, _, text in found]
 
 
-def init(root, language):
+def extend(root):
+    """Turn on the extended form in a repository that is set up. Stops before it writes anything if that is not possible."""
+    config, source = load_config(root), Path(__file__).resolve().parent
+    language, guide, settings = config.get("language") or "en", root / FOLDER / "EXTENDED.md", root / FOLDER / "config.yml"
+    text = source / "template-extended" / ("EXTENDED.ko.md" if language == "ko" else "EXTENDED.md")
+    if config["extended"]:
+        raise SystemExit("tabulex: the extended form is already on. Nothing was changed")
+    if not text.exists():
+        raise SystemExit(f"tabulex: init needs the template folders next to tabulex.py. Get them: git clone --depth 1 {HOME}")
+    if guide.exists() or re.search(r"^extended *:", read(settings), re.M):
+        raise SystemExit("tabulex: EXTENDED.md or the setting 'extended' is already there. Nothing was changed. Set 'extended: true' by hand")
+    comment, line = TEXT[language]["extended"]
+    guide.write_bytes(text.read_bytes())
+    add_to(settings, f"{comment}\nextended: true\n")
+    add_to(root / "AGENTS.md", f"{line}\n")
+    report = Report(notes=["the extended form is on. Read docs/decisions/EXTENDED.md. There is nothing to record until a study or a release comes up"])
+    copy = root / "scripts/tabulex.py"
+    if not copy.exists() or f'\nVERSION = "{VERSION}"\n' not in read(copy):
+        report.notes.append(f"next: replace this repository's copy of tabulex.py with version {VERSION}. An older one does not know the extended form")
+    return report
+
+
+def init(root, language, extended=False):
     """Set up a repository. Never overwrites a file: on a conflict it stops before it writes anything."""
     source, root = Path(__file__).resolve().parent, root.resolve()
     templates = [source / x for x in ("template", "template-ko")[:2 if language == "ko" else 1]]
@@ -816,6 +1137,8 @@ def init(root, language):
     if root == source:
         raise SystemExit("tabulex: this is the copy of Tabulex itself. Run init from your own repository, or pass --root")
     if (root / FOLDER / "config.yml").exists():
+        if extended:
+            return extend(root)
         raise SystemExit("tabulex: Tabulex is already set up here. Nothing was changed")
     files = {str(x.relative_to(folder).as_posix()): x for folder in templates for x in sorted(folder.rglob("*")) if x.is_file()}
     entry = {x: read(files.pop(x)) for x in ("AGENTS.md", "CLAUDE.md")}
@@ -850,6 +1173,8 @@ def init(root, language):
         "next: record what the owner has already decided, as docs/decisions/README.md says. If there is nothing yet, record nothing",
         "next: run python3 scripts/tabulex.py build, then check, and commit everything together",
     ]
+    if extended:
+        report.notes += extend(root).notes
     return report
 
 
@@ -862,17 +1187,20 @@ def add_to(path, text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("init", "build", "check", "impact"))
-    parser.add_argument("id", nargs="?", help="the decision to look at, for impact")
+    parser.add_argument("command", choices=("init", "build", "check", "impact", "done"))
+    parser.add_argument("id", nargs="?", help="the record to look at, for impact and done")
+    parser.add_argument("--extended", action="store_true", help="for init: also record studies and releases")
     parser.add_argument("--base", help="branch or commit to compare with, such as main")
     parser.add_argument("--lang", choices=tuple(TEXT), default="en", help="language of the records that init sets up (default: en)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="repository root (default: current folder)")
     parser.add_argument("--version", action="version", version=f"tabulex {VERSION}")
     args = parser.parse_args()
-    if (args.command == "impact") != bool(args.id):
-        parser.error("impact needs the id of a decision" if args.command == "impact" else f"{args.command} takes no id")
+    if (args.command in ("impact", "done")) != bool(args.id):
+        parser.error(f"{args.command} " + ("takes no id" if args.id else "needs the id of a decision"))
     if args.command == "init":
-        report = init(args.root, args.lang)
+        report = init(args.root, args.lang, args.extended)
+    elif args.command == "done":
+        report = done(args.root, args.id)
     elif args.command == "impact":
         report, found = impact(args.root, args.id)
         print("\n".join(found))

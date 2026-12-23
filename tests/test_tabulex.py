@@ -778,6 +778,216 @@ class Impact(Case):
             tool.impact(self.root, C)
 
 
+class Extended(Case):
+    STUDY, OTHER, SHIP = "RS_S_20260101_001", "RS_S_20260102_002", "RL_P_20260103_001"
+
+    def setUp(self):
+        super().setUp()
+        self.write("docs/decisions/config.yml", CONFIG + "extended: true\n")
+
+    def study(self, key=STUDY, status="done", expect=("It works",), findings=(("supported", "It works"),), evidence=("In the binder",), extra="", body=""):
+        day = "-".join(re.search(r"_(\d{4})(\d\d)(\d\d)_", key).groups())
+        text = f"---\nid: {key}\nstatus: {status}\ndate: {day}\nby: Agent\nholds-for: Here\n"
+        text += "expect:\n" + "".join(f"  - {x}\n" for x in expect) if expect else ""
+        text += "findings:\n" + "".join(f"  - {k}: {v}\n" for k, v in findings) if findings else ""
+        text += "evidence:\n" + "".join(f"  - {x}\n" for x in evidence) if evidence else ""
+        self.write(f"docs/research/{key}.md", f"{text}{extra}---\n\n# Title of {key}\n{body}")
+
+    def plan(self, key=STUDY, **kwargs):
+        self.study(key, status="planned", findings=(), evidence=(), **kwargs)
+
+    def release(self, key=SHIP, carries=A, status="released", checks="  tests: passed\n", version="abc", body=""):
+        day = "-".join(re.search(r"_(\d{4})(\d\d)(\d\d)_", key).groups())
+        self.write(f"docs/releases/{key}.md", f"---\nid: {key}\nstatus: {status}\ndate: {day}\nby: Agent\nversion: {version}\nwhere: Site\n"
+                   f"carries-out:\n  - {carries}\nchecks:\n{checks}---\n\n# Title of {key}\n{body}")
+
+    def rests(self, key=A, on=STUDY, extra=""):
+        self.add(key, extra=f"depends-on:\n  - {on}\n{extra}")
+
+    def test_nothing_shows_without_the_setting(self):
+        self.write("docs/decisions/config.yml", CONFIG)
+        self.write("docs/research/RS_notes.md", "My own notes\n")
+        self.add(A)
+        report = self.clean()
+        self.assertFalse(re.search("stud|release|RS_", " ".join(report.notes + report.warnings)))
+        self.add(A, extra="needs-release: yes\n")
+        self.blocked("needs the extended form")
+        self.add(A)
+        self.study()
+        self.blocked("needs the extended form")
+        with self.assertRaisesRegex(SystemExit, "extended form"):
+            tool.done(self.root, A)
+
+    def test_complete_records_are_clean(self):
+        self.study()
+        self.rests()
+        self.release()
+        self.write("docs/research/notes.md", "Free text\n")
+        report = self.clean()
+        self.assertEqual(report.warnings, [])
+        self.assertIn("1 studies, 1 releases", report.notes)
+
+    def test_what_a_study_needs(self):
+        for words, kwargs in (
+            ("no finding answers this line", {"findings": (("observed", "Something"),)}),
+            ("no finding answers this line", {"findings": (("observed", "It works"),)}),
+            ("only for a line under expect", {"expect": ()}),
+            ("needs findings", {"findings": (), "expect": ()}),
+            ("needs evidence", {"evidence": ()}),
+            ("starts with one of", {"findings": (("good", "It works"),)}),
+            ("evidence that is not there", {"evidence": ("docs/none.txt",)}),
+            ("stopped without a reason", {"status": "stopped", "findings": ()}),
+            ("unknown status", {"status": "accepted"}),
+            ("has no findings yet", {"status": "planned"}),
+            ("what would count", {"status": "planned", "findings": (), "expect": ()}),
+            ("unknown field", {"extra": "rule: x\n"}),
+            ("unknown decision or study", {"extra": f"depends-on:\n  - {C}\n"}),
+            ("topics without a date", {"extra": f"done-when:\n  - {C}\n"}),
+        ):
+            with self.subTest(words):
+                self.study(**kwargs)
+                self.blocked(words)
+        for findings in ((("failed", "It works"),), (("unclear", "It works"),), (("not measured", "It works"), ("observed", "Else"))):
+            self.study(findings=findings)
+            self.clean()
+        self.study(status="stopped", findings=(), body="\n## Why it was stopped\n\nToo slow\n")
+        self.clean()
+
+    def test_what_a_release_needs(self):
+        self.add(A)
+        for words, kwargs in (("unknown decision", {"carries": B}), ("checks must name", {"checks": "  tests: ok\n"}),
+                              ("rolled back without a reason", {"status": "rolled back"}), ("unknown status", {"status": "live"})):
+            with self.subTest(words):
+                self.release(**kwargs)
+                self.blocked(words)
+        self.release()
+        self.add(A, status="proposed")
+        self.warned("has not settled")
+
+    def test_a_replaced_study_reaches_the_decision(self):
+        self.study()
+        self.rests()
+        self.plan(self.OTHER, extra=f"supersedes:\n  - {self.STUDY}\n")
+        self.clean()
+        self.study(self.OTHER, extra=f"supersedes:\n  - {self.STUDY}\n")
+        self.blocked(f"must be 'superseded by {self.OTHER}'")
+        self.study(status=f"superseded by {self.OTHER}")
+        self.warned("Review this decision")
+        self.write("guide.md", f"# Guide\n\n## 9. History\n\n## Now\n\n{self.STUDY}\n")
+        self.blocked("study that was replaced")
+
+    def test_a_release_may_carry_a_decision_that_was_replaced_later(self):
+        self.add(A, status=f"superseded by {B}")
+        self.add(B, extra=f"supersedes:\n  - {A}\n")
+        self.release()
+        self.assertEqual(self.clean().warnings, [])
+
+    def test_a_decision_on_a_study_without_a_result(self):
+        self.plan()
+        self.rests()
+        self.warned("no result yet")
+
+    def test_the_plan_comes_before_the_result(self):
+        self.add(A)
+        self.check()
+        self.commit()
+        subprocess.run(["git", "-C", str(self.root), "branch", "base"], check=True)
+        self.study()
+        self.warned("no earlier commit has this plan", base="base")
+        self.plan()
+        self.commit()
+        self.study()
+        self.assertFalse([x for x in self.clean(base="base").warnings if "plan" in x])
+        self.commit()
+        self.assertFalse([x for x in self.clean(base="base").warnings if "plan" in x])
+        self.study(expect=("It works a bit",), findings=(("supported", "It works a bit"),))
+        self.warned("no earlier commit has this plan", base="base")
+
+    def test_finished_records_stay_as_they_are(self):
+        self.add(A)
+        self.study()
+        self.release(checks="  tests: passed\n  phone: not run\n")
+        self.check()
+        self.commit()
+        self.release(checks="  tests: passed\n  phone: failed\n")
+        self.clean(base="HEAD")
+        self.release(checks="  tests: failed\n  phone: not run\n")
+        self.blocked("rewritten (check tests)", base="HEAD")
+        self.release(checks="  tests: passed\n  phone: not run\n", version="other")
+        self.blocked("rewritten (version)", base="HEAD")
+        self.release(checks="  tests: passed\n  phone: not run\n", status="rolled back", body="\n## Why it was rolled back\n\nBroken\n")
+        self.clean(base="HEAD")
+        self.study(findings=(("failed", "It works"),))
+        self.blocked("rewritten (findings)", base="HEAD")
+        self.plan()
+        self.blocked("went from done to planned", base="HEAD")
+        (self.root / f"docs/research/{self.STUDY}.md").unlink()
+        self.blocked("was deleted", base="HEAD")
+
+    def test_a_goal_cannot_shrink_unnoticed(self):
+        self.add(A, extra="needs-release: yes\ndone-when:\n  - RL_P\n  - RS_S\n")
+        self.check()
+        self.commit()
+        self.add(A, extra="done-when:\n  - RL_P\n")
+        self.warned("no longer asks for RS_S, needs-release", base="HEAD")
+
+    def test_a_failed_check_is_reported_once(self):
+        self.add(A)
+        self.check()
+        self.commit()
+        self.release(checks="  tests: failed\n")
+        self.warned("a check failed: tests", base="HEAD")
+        self.commit()
+        self.assertEqual(self.clean(base="HEAD").warnings, [])
+
+    def test_done_lists_what_is_missing(self):
+        self.rests(extra="needs-release: yes\ndone-when:\n  - RS_S\n  - RL_P\n  - DL_B\n")
+        self.plan()
+        missing = tool.done(self.root, A).errors
+        self.assertEqual(missing, [f"{A}: in no release yet", f"{self.STUDY}: no result yet", "RL_P: no record", "DL_B: no record"])
+        self.assertTrue(any(x.startswith("not finished") and A in x for x in self.check().notes))
+        self.study(findings=(("unclear", "It works"),))
+        self.add(B, status="proposed")
+        self.release(checks="  tests: failed\n  phone: not run\n")
+        report = tool.done(self.root, A)
+        self.assertEqual(report.errors, [f"{self.SHIP}: check failed: tests", f"{B}: not in force (proposed)"])
+        self.assertEqual(report.notes, [f"{self.STUDY}: unclear: It works", f"{self.SHIP}: check not run: phone"])
+        self.release("RL_P_20260104_002")
+        self.add(B)
+        report = tool.done(self.root, A)
+        self.assertEqual(report.errors, [])
+        self.assertIn("nothing is missing", report.notes[-1])
+
+    def test_done_wants_a_decision_after_a_study(self):
+        self.study()
+        self.assertIn("no decision in force rests on it", tool.done(self.root, self.STUDY).errors[0])
+        self.rests()
+        self.assertEqual(tool.done(self.root, self.STUDY).errors, [])
+
+    def test_a_rolled_back_release_does_not_count(self):
+        self.add(A, extra="needs-release: yes\n")
+        self.release(status="rolled back", body="\n## Why it was rolled back\n\nBroken\n")
+        self.assertIn("in no release yet", tool.done(self.root, A).errors[0])
+
+    def test_impact_goes_from_a_study_to_the_newest_release(self):
+        self.study()
+        self.rests()
+        self.release()
+        self.release("RL_P_20260104_002")
+        _, lines = tool.impact(self.root, self.STUDY)
+        self.assertEqual(lines, [f"Title of {self.STUDY} ({self.STUDY})", f"  Title of {A} ({A})", "    Title of RL_P_20260104_002 (RL_P_20260104_002, released)"])
+        self.add(A, status=f"superseded by {B}")
+        self.add(B, extra=f"supersedes:\n  - {A}\n")
+        self.assertEqual(len(tool.impact(self.root, B)[1]), 1)  # the release carries the old one
+
+    def test_evidence_folder_of_a_study(self):
+        self.write(f"docs/evidence/{self.STUDY}/out.txt", "x\n")
+        self.study()
+        self.blocked("say in the record")
+        self.study(evidence=(f"docs/evidence/{self.STUDY}/out.txt",))
+        self.clean()
+
+
 class Guides(Case):
     def test_citations(self):
         self.add(A)
@@ -1081,8 +1291,42 @@ class ThisRepository(unittest.TestCase):
                 meta, body = tool.parse(re.search(r"```markdown\n(---\n.*?)```", text, re.S)[1])
                 self.assertEqual(tool.field_errors(meta, body, meta["id"], [meta["area"]], meta["decision-makers"]), [])
 
+    def test_the_extended_guide_as_written(self):
+        for lang, name in (("en", "EXTENDED.md"), ("ko", "EXTENDED.ko.md")):
+            with self.subTest(lang):
+                root = self.new_repository()
+                (root / "AGENTS.md").write_text("Mine\n", encoding="utf-8")
+                if lang == "en":  # both ways: at once, and later
+                    self.run_tool("init", "--lang", lang, "--root", str(root))
+                    before = self.files(root)
+                result = self.run_tool("init", "--extended", "--lang", lang, "--root", str(root))
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                after = self.files(root)
+                if lang == "en":
+                    changed = sorted(x for x in after if after[x] != before.get(x))
+                    self.assertEqual(changed, ["AGENTS.md", "docs/decisions/EXTENDED.md", "docs/decisions/config.yml"])
+                    self.assertTrue(all(after[x].startswith(before.get(x, b"")) for x in changed))
+                self.assertIn("already on", self.run_tool("init", "--extended", "--root", str(root)).stderr)
+                self.assertEqual(self.files(root), after)
+                self.assertEqual(self.run_tool("check", "--root", str(root)).returncode, 0)
+                text = (ROOT / "template-extended" / name).read_text(encoding="utf-8")
+                samples = re.findall(r"```markdown\n(---\n.*?)```", text, re.S)
+                self.assertEqual(len(samples), 3)
+                for sample in samples:
+                    key = re.search(r"^id: (\S+)", sample, re.M)[1]
+                    folder = {"DL": "docs/decisions", "RS": "docs/research", "RL": "docs/releases"}[key[:2]]
+                    (root / folder).mkdir(exist_ok=True)
+                    (root / folder / f"{key}.md").write_text(sample, encoding="utf-8")
+                self.run_tool("build", "--root", str(root))
+                result = self.run_tool("check", "--root", str(root))
+                self.assertEqual(result.returncode, 0, result.stdout)
+                shown = re.findall(r"^\$ python3 scripts/tabulex\.py (\w+) (\S+)\n(.*?)```", text, re.M | re.S)
+                self.assertEqual([x[0] for x in shown], ["done", "impact"])
+                for command, key, output in shown:
+                    self.assertEqual(self.run_tool(command, key, "--root", str(root)).stdout.lstrip("\n"), output)
+
     def test_both_languages_have_the_same_shape(self):
-        for pair in (("RULES.md", "RULES.ko.md"), ("design/extended.md", "design/extended.ko.md"), *((f"template/{x}", f"template-ko/{x}") for x in ("AGENTS.md", "docs/STATUS.md", "docs/decisions/README.md"))):
+        for pair in (("RULES.md", "RULES.ko.md"), ("template-extended/EXTENDED.md", "template-extended/EXTENDED.ko.md"), *((f"template/{x}", f"template-ko/{x}") for x in ("AGENTS.md", "docs/STATUS.md", "docs/decisions/README.md"))):
             with self.subTest(pair):
                 shape = [re.findall(r"^ *(#+|\d+\.|\||-|```)(?= |\w|$)", (ROOT / x).read_text(encoding="utf-8"), re.M) for x in pair]
                 self.assertEqual(*shape)
@@ -1096,8 +1340,10 @@ class ThisRepository(unittest.TestCase):
                 self.assertTrue(tool.STATE.match(line), f"{name}: {line}")
 
     def test_links_between_files(self):
-        for path in [*ROOT.glob("*.md"), *(x for name in ("design", "example", "template", "template-ko") for x in (ROOT / name).rglob("*.md"))]:
+        for path in [*ROOT.glob("*.md"), *ROOT.glob("template-extended/*.md"), *(x for name in ("example", "template", "template-ko") for x in (ROOT / name).rglob("*.md"))]:
             for link, title in re.findall(r"\]\((?!https?:)([^)#]*)#?([^)]*)\)", path.read_text(encoding="utf-8")):
+                if link == "README.md" and path.parent.name == "template-extended":
+                    link = "../template/docs/decisions/README.md"
                 if link == "CURRENT.md" and path.relative_to(ROOT).parts[0].startswith("template"):
                     continue  # generated
                 target = path.parent / link if link else path
