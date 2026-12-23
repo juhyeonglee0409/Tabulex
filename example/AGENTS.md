@@ -5,4 +5,4 @@ Go by the state at the top of `docs/STATUS.md`. If it is `slow`, call nothing ur
 A rule in `docs/decisions/inactive/` has no force.
 Before you try a new approach, or when asked why something was not used, search `docs/decisions/` and `docs/evidence/` for it.
 To add or change a rule, or to see what a change would touch, follow `docs/decisions/README.md`.
-When you finish or stop, update `docs/STATUS.md` in the same commit, and say which decisions you recorded, or that there were none.
+When you finish or stop, update `docs/STATUS.md` in the same commit. If the work goes on, write under it what you found out that the next session would have to find out again. Say which decisions you recorded, or that there were none.

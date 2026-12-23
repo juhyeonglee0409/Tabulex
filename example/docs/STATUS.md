@@ -7,6 +7,7 @@ State: active (confirmed 2026-04-12)
 ## Now
 
 - Building the May album page (`docs/publishing.md`, step 2)
+  - Found: the preview cuts off titles over 40 characters. Seen with the April album
 
 ## Waiting
 

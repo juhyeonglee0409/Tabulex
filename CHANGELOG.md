@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.7.3
+
+What a session finds out in the middle of its work now has a place.
+
+**Added**
+
+- Under an item of open work, the status page holds the facts that the next session would otherwise have to find out again. Until now only finished work said where such facts go, so they were lost when a session stopped halfway.
+
+**To update a copy**
+
+1. In `AGENTS.md`, change the line about finishing or stopping to the one in the [template](template/AGENTS.md). If some readers must not see results early, such as an independent reviewer, name another place for them.
+2. The tool is the same except for its version number.
+
 ## 1.7.2
 
 **Changed for every project**

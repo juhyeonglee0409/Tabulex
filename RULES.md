@@ -89,6 +89,7 @@ Never shorten a rule by leaving out a condition just to get under the limit.
 It has a short description, the state of the project, and the lists Now, Waiting, Next and See also. Here is an [example](example/docs/STATUS.md).
 
 - **List only what is open, one line each.** An item goes in when it starts and comes out when it is finished, no matter how old it is. The page then grows with the amount of open work and not with the age of the project.
+- **Under open work, write what you found out so far,** if the next session would otherwise have to find it out again. One line for each fact, with where to see it. Say so if it is a guess. When the work is finished, it leaves the page together with the item.
 - **If you are not sure that something is finished, leave it in.**
 - **Point to rules and details. Do not copy them.** A copy goes out of date.
 - **Update the page when you finish or stop,** in the same commit as the work.

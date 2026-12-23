@@ -7,6 +7,7 @@ State: not confirmed
 ## Now
 
 - What is being worked on. One line, with a link to the details
+  - Found: a fact the next session would otherwise have to find out again, and where to see it
 
 ## Waiting
 
